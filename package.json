@@ -1,0 +1,53 @@
+{
+  "name": "mcp-airlock",
+  "version": "0.10.3",
+  "description": "Deterministic trust layer for AI agents — a governance gateway for MCP tool calls (allow/block/review + tamper-evident hash-chained audit ledger). OWASP Agentic (ASI) Top 10 mapped coverage. No LLM, zero-dep.",
+  "type": "module",
+  "bin": {
+    "mcp-airlock": "airlock.mjs"
+  },
+  "files": [
+    "airlock.mjs",
+    "policy.mjs",
+    "asi.mjs",
+    "scopes.mjs",
+    "ledger.mjs",
+    "report.mjs",
+    "http.mjs",
+    "tools.mjs",
+    "examples/mock-mcp-server.mjs",
+    "README.md",
+    "assets",
+    "server.json"
+  ],
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "guardrails",
+    "governance",
+    "security",
+    "trust",
+    "deterministic",
+    "owasp",
+    "agentic-security",
+    "asi-top-10"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@modelcontextprotocol/server-everything": "^2026.7.4",
+    "@modelcontextprotocol/server-filesystem": "^2026.7.4"
+  },
+  "mcpName": "io.github.been2531/airlock",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/been2531/mcp-airlock.git"
+  },
+  "homepage": "https://github.com/been2531/mcp-airlock#readme",
+  "bugs": {
+    "url": "https://github.com/been2531/mcp-airlock/issues"
+  }
+}
