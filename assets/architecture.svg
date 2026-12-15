@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="300" viewBox="0 0 880 300">
+<rect width="880" height="300" rx="16" fill="#0f172a"/>
+<g font-family="ui-monospace,Menlo,Consolas,monospace" text-anchor="middle">
+<rect x="30" y="105" width="180" height="90" rx="12" fill="#1e293b" stroke="#475569"/>
+<text x="120" y="145" font-size="20" fill="#f8fafc">AI agent</text>
+<text x="120" y="172" font-size="14" fill="#94a3b8">proposes tool calls</text>
+<rect x="330" y="85" width="220" height="130" rx="12" fill="#052e16" stroke="#22c55e" stroke-width="2"/>
+<text x="440" y="125" font-size="24" font-weight="700" fill="#4ade80">airlock</text>
+<text x="440" y="152" font-size="14" fill="#bbf7d0">allow / block / review</text>
+<text x="440" y="176" font-size="14" fill="#bbf7d0">deterministic policy</text>
+<text x="440" y="198" font-size="14" fill="#bbf7d0">no LLM · zero-dep</text>
+<rect x="670" y="105" width="180" height="90" rx="12" fill="#1e293b" stroke="#475569"/>
+<text x="760" y="145" font-size="20" fill="#f8fafc">MCP server</text>
+<text x="760" y="172" font-size="14" fill="#94a3b8">only allowed calls</text>
+<path d="M215 150 H325" stroke="#e2e8f0" stroke-width="3" marker-end="url(#a)"/>
+<path d="M555 150 H665" stroke="#4ade80" stroke-width="3" marker-end="url(#a)"/>
+<rect x="330" y="245" width="220" height="40" rx="10" fill="#1e293b" stroke="#38bdf8"/>
+<text x="440" y="271" font-size="15" fill="#7dd3fc">hash-chained audit ledger</text>
+<path d="M440 218 V242" stroke="#38bdf8" stroke-width="3" marker-end="url(#a)"/>
+<text x="270" y="135" font-size="13" fill="#94a3b8">tools/call</text>
+</g>
+<defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#e2e8f0"/></marker></defs>
+</svg>
