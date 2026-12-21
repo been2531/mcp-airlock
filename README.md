@@ -8,6 +8,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/mcp-airlock"><img alt="npm" src="https://img.shields.io/npm/v/mcp-airlock?color=0f172a&label=mcp-airlock"></a>
   <img alt="zero-dep" src="https://img.shields.io/badge/deps-0-0f172a">
+  <a href="https://mcpservers.org/servers/been2531/mcp-airlock"><img alt="Listed on mcpservers.org" src="https://mcpservers.org/badge.svg"></a>
 </p>
 
 <p align="center">
