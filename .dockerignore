@@ -1,0 +1,7 @@
+.git
+.github
+node_modules
+assets
+*.jsonl
+airlock-approvals.txt
+airlock-scopes.json
