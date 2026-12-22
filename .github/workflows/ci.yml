@@ -1,0 +1,28 @@
+# Draft for .github/workflows/ci.yml (been2531/mcp-airlock)
+# 워크플로 변경이라 머지는 App 카드 경로. PR CI가 생기면 이후 PR은
+# 조건부 머지(헬퍼 check 그린+차단 경로 없음)로 카드 없이 닫힌다.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax check all modules
+        run: |
+          for f in *.mjs examples/*.mjs scripts/*.mjs; do
+            [ -e "$f" ] && node --check "$f"
+          done
+      - name: Proxy smoke (initialize + tools/list + safe passthrough + dangerous tools/call blocked)
+        run: node scripts/ci-smoke.mjs
+      - name: Docker build (when Dockerfile present)
+        if: hashFiles('Dockerfile') != ''
+        run: docker build -t mcp-airlock:ci .
