@@ -235,7 +235,7 @@ if (process.argv[1]?.endsWith('airlock.mjs')) {
   } else {
     // 프록시 모드: airlock -- <mcp-server-cmd>
     const sep = process.argv.indexOf('--')
-    const downstream = sep >= 0 ? process.argv.slice(sep + 1) : []
+    const downstream = (sep >= 0 ? process.argv.slice(sep + 1) : []).filter((t) => t !== '') // drop empty catalog slots
     if (!downstream.length) {
       console.error('Usage:\n  mcp-airlock -- <mcp-server-cmd> [args...]   agent↔server governance proxy')
       console.error('  mcp-airlock demo                                 5-second live demo')
