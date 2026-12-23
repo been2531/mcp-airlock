@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://unpkg.com/mcp-airlock@0.11.0/assets/logo-dark.svg">
-    <img alt="airlock" src="https://unpkg.com/mcp-airlock@0.11.0/assets/logo-light.svg" width="230">
+    <source media="(prefers-color-scheme: dark)" srcset="https://unpkg.com/mcp-airlock@0.11.1/assets/logo-dark.svg">
+    <img alt="airlock" src="https://unpkg.com/mcp-airlock@0.11.1/assets/logo-light.svg" width="230">
   </picture>
 </p>
 
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img alt="airlock demo: dangerous agent tool calls are blocked, secrets held for approval, all logged" src="https://unpkg.com/mcp-airlock@0.11.0/assets/demo.svg" width="660">
+  <img alt="airlock demo: dangerous agent tool calls are blocked, secrets held for approval, all logged" src="https://unpkg.com/mcp-airlock@0.11.1/assets/demo.svg" width="660">
 </p>
 
 AI agents now *act*: MCP tools went from 5,000 → 177,000 in 15 months (97M monthly SDK
@@ -152,11 +152,22 @@ least-privilege **+** review. It raises the floor and creates the audit trail; i
 claim to stop a sophisticated attacker. (This honesty is the point — overclaiming is how
 security tools lose trust.)
 
-## Open-core
+## Open-core — free gateway, paid evidence & approval packs
 
-- **Free / OSS:** the local gateway (this repo). Adoption = distribution.
-- **Team:** hosted control plane — central policy, shared audit, team analytics, approvals.
-- **Enterprise:** compliance evidence (EU AI Act Art.12 / AIBOM), SSO, RBAC, SOC2.
+The gateway in this package is free and stays free. Two optional one-time
+packs sit on top of it — no subscription, no hosted account:
+
+| Tier | What you get | Price |
+| --- | --- | --- |
+| **mcp-airlock** (this package) | Local governance gateway: allow / review / block + audit ledger | Free |
+| [**MCP Airlock Audit Pack**](https://dailydreamer5.gumroad.com/l/ufzcns?utm_source=npm_readme&utm_medium=package&utm_campaign=airlock_ladder) | 22 files: 8 policy JSON examples, approval-card & audit-report templates, adoption / incident guides | $29 one-time |
+| [**Airlock Control**](https://dailydreamer5.gumroad.com/l/uvvrmv?utm_source=npm_readme&utm_medium=package&utm_campaign=airlock_ladder) | Self-hosted phone approval inbox (PWA on your own Cloudflare) + gate setup guide + the Audit Pack | $59 one-time |
+
+Start free; add the Audit Pack when you need policy/evidence templates, or
+Airlock Control when held actions should reach a human by phone tap with the
+evidence kept. Both packs carry the same honest limits as this README:
+airlock gates MCP tool execution — it does not stop skill installation or an
+infostealer already running, and it is not a standalone security product.
 
 Built on the same deterministic-governance engine as the portunus stack (gates · shadow→graduate
 policy rollout · attest audit evidence) — airlock is that engine with an MCP transport.

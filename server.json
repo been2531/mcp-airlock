@@ -3,12 +3,12 @@
   "name": "io.github.been2531/airlock",
   "title": "airlock",
   "description": "Deterministic governance gateway for MCP tool calls: allow, review, or block with audit ledger.",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "mcp-airlock",
-      "version": "0.11.0",
+      "version": "0.11.1",
       "transport": {
         "type": "stdio"
       }

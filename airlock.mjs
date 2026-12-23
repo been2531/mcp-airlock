@@ -349,7 +349,7 @@ if (_entry.endsWith('airlock.mjs') || /(^|[\\/])mcp-airlock(\.cmd)?$/.test(_entr
           let m; try { m = JSON.parse(line) } catch { continue }
           if (m.id === undefined) continue
           let result
-          if (m.method === 'initialize') result = { protocolVersion: m.params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'airlock', version: '0.11.0' } }
+          if (m.method === 'initialize') result = { protocolVersion: m.params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'airlock', version: '0.11.1' } }
           else if (m.method === 'ping') result = {}
           else if (m.method === 'tools/list') result = { tools }
           else if (m.method === 'tools/call' && m.params?.name === 'airlock_check_call') {
