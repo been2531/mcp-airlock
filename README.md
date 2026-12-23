@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://unpkg.com/mcp-airlock@0.10.3/assets/logo-dark.svg">
-    <img alt="airlock" src="https://unpkg.com/mcp-airlock@0.10.3/assets/logo-light.svg" width="230">
+    <source media="(prefers-color-scheme: dark)" srcset="https://unpkg.com/mcp-airlock@0.11.0/assets/logo-dark.svg">
+    <img alt="airlock" src="https://unpkg.com/mcp-airlock@0.11.0/assets/logo-light.svg" width="230">
   </picture>
 </p>
 
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img alt="airlock demo: dangerous agent tool calls are blocked, secrets held for approval, all logged" src="https://unpkg.com/mcp-airlock@0.10.3/assets/demo.svg" width="660">
+  <img alt="airlock demo: dangerous agent tool calls are blocked, secrets held for approval, all logged" src="https://unpkg.com/mcp-airlock@0.11.0/assets/demo.svg" width="660">
 </p>
 
 AI agents now *act*: MCP tools went from 5,000 → 177,000 in 15 months (97M monthly SDK
@@ -102,7 +102,7 @@ mcp-airlock -- <mcp-server-cmd> [args...]   proxy a local (stdio) MCP server
 mcp-airlock http --upstream <url> [--port]  proxy a remote (HTTP) MCP server
 mcp-airlock policy [--json]                 show the active policy (what gets blocked/held)
 mcp-airlock pending                         list actions waiting for your approval
-mcp-airlock approve <sig>                   approve one held action (approve-once)
+mcp-airlock approve <sig>                   approve a held call signature (identical calls then pass)
 mcp-airlock report [--json]                 EU AI Act Art.12 governance record from the ledger
 mcp-airlock verify                          re-check the hash-chain (trust no issuer, offline)
 ```
@@ -160,3 +160,34 @@ security tools lose trust.)
 
 Built on the same deterministic-governance engine as the portunus stack (gates · shadow→graduate
 policy rollout · attest audit evidence) — airlock is that engine with an MCP transport.
+
+## 0.11.0 hardening (2026-12-22)
+
+Everyday calls stay `allow`; only risk signals stop work.
+
+- 30 rules: shell normalization (quote-splitting, escapes, %encoding, $IFS,
+  hidden unicode) + variants (split-flag delete, interpreter inline review,
+  destructive inline block, encoded/reverse shells block).
+- SSRF: cloud metadata blocked; localhost/private URLs held for review
+  (local-dev false-positive guard). Exfil variants (query-string, DNS,
+  structured HTTP writes) held for review.
+- Secret variants: `id_ed25519`, `*TOKEN*.txt`, fine-grained PATs, JWTs,
+  private keys, cloud credential paths.
+- Action semantics: account creation, payment, publish, delete tools review.
+- Strongest verdict wins (`block` > `review`); review/custom rules cannot
+  mask or downgrade a built-in block. Broken custom policy fails closed.
+- Oversized arguments: head+tail inspected, uninspectable middle held for
+  review (truncation-bypass + ReDoS defense).
+- `resources/read`, `prompts/get`, `sampling/createMessage`,
+  `elicitation/create` governed, not just `tools/call`.
+- Approvals single-use, identity-bound, expire (default 1h), files `0600`;
+  running proxies re-read and atomically consume them.
+- Audit entries carry provenance (`sourceKind`/`sourceRef`, unverified by
+  default); audit-ledger write failure denies passthrough.
+- Ledger verify supports pinned witness key (`AIRLOCK_WITNESS_PUBKEY`) and
+  anchored head (`AIRLOCK_EXPECTED_HEAD`). HTTP proxy binds loopback by
+  default (`AIRLOCK_HTTP_HOST` to override), 1 MB body cap.
+
+Honest limits: pattern-based detection can still be paraphrased around; paths
+that never traverse MCP (direct shell/browser/skill install) are out of scope.
+Airlock is one layer — pair it with approval gates and provenance audits.
