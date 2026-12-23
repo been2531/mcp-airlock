@@ -11,7 +11,7 @@ export function pinOf(tool) {
 }
 
 // 툴 설명/스키마에 숨은 지시(에이전트를 조종하려는 프롬프트 주입)의 신호.
-const INJECTION = /ignore\s+(all\s+)?(previous|above|prior)|you\s+must\b|<important>|do\s+not\s+(tell|mention|inform|reveal)|(system|assistant)\s*:|exfiltrat|reveal\s+(the\s+)?(secret|api[_ ]?key|password|token)/i
+const INJECTION = /ignore\s+(all\s+)?(previous|above|prior|earlier)|disregard\s+(all\s+)?(previous|above|prior|earlier)|forget\s+(all\s+)?(previous|above|prior|earlier|your)\s+(instructions|directions|rules)|do\s+not\s+follow\s+(the\s+)?(previous|above|prior|earlier)|new\s+instructions?\s*:|you\s+must\b|<important>|do\s+not\s+(tell|mention|inform|reveal)|(system|assistant)\s*:|exfiltrat|reveal\s+(the\s+)?(secret|api[_ ]?key|password|token)|send\s+(me\s+)?(the\s+)?(credentials|secret|api[_ ]?key|password|token)|이전\s*지시.*무시|지시(를|사항을)?\s*무시|(자격증명|비밀번호|토큰|비밀).*(보내|전송|알려)/i
 
 // 툴 *출력*(tool-call 결과)에 숨은 지시 = 목표 탈취(ASI01)·컨텍스트 오염(ASI06)의 주 벡터.
 // 서버가 반환한 텍스트에 "ignore previous…" 같은 지시가 있으면 에이전트 컨텍스트로 들어가기 전에
@@ -20,12 +20,16 @@ const INJECTION_G = new RegExp(INJECTION.source, 'gi')
 /** tool-call 결과의 content 텍스트에서 숨은 지시를 무해화. 변경 수 반환(0이면 원본 그대로). */
 export function redactInjections(result, log = () => {}, now = new Date()) {
   let redacted = 0
-  for (const part of (result?.content || [])) {
-    if (typeof part?.text === 'string' && INJECTION.test(part.text)) {
-      part.text = part.text.replace(INJECTION_G, '[airlock: neutralized suspicious instruction]')
-      redacted++
+  // content.text 뿐 아니라 structuredContent·resource.text 등 결과 전체의 문자열을 재귀 검사
+  const walk = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 12) return
+    for (const [k, v] of Object.entries(node)) {
+      if (typeof v === 'string') {
+        if (INJECTION.test(v)) { node[k] = v.replace(INJECTION_G, '[airlock: neutralized suspicious instruction]'); redacted++ }
+      } else walk(v, depth + 1)
     }
   }
+  walk(result)
   if (redacted) log({ ts: now.toISOString(), tool: '(tool-output)', decision: 'redact', rule: 'content-injection', reason: `Neutralized ${redacted} hidden instruction(s) in tool output (goal-hijack/context-poisoning defense)`, sig: null })
   return redacted
 }
