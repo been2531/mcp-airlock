@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://unpkg.com/mcp-airlock@0.11.0/assets/logo-dark.svg">
-    <img alt="airlock" src="https://unpkg.com/mcp-airlock@0.11.0/assets/logo-light.svg" width="230">
+    <source media="(prefers-color-scheme: dark)" srcset="https://unpkg.com/mcp-airlock@0.11.1/assets/logo-dark.svg">
+    <img alt="airlock" src="https://unpkg.com/mcp-airlock@0.11.1/assets/logo-light.svg" width="230">
   </picture>
 </p>
 
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img alt="airlock demo: dangerous agent tool calls are blocked, secrets held for approval, all logged" src="https://unpkg.com/mcp-airlock@0.11.0/assets/demo.svg" width="660">
+  <img alt="airlock demo: dangerous agent tool calls are blocked, secrets held for approval, all logged" src="https://unpkg.com/mcp-airlock@0.11.1/assets/demo.svg" width="660">
 </p>
 
 AI agents now *act*: MCP tools went from 5,000 → 177,000 in 15 months (97M monthly SDK
