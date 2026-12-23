@@ -38,7 +38,7 @@ export function canonicalJson(x) {
 export function hashEntry(body) { return createHash('sha256').update(canonicalJson(body)).digest('hex') }
 
 function readEntries(path) {
-  try { return fs.readFileSync(path, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean) }
+  try { return fs.readFileSync(path, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return { __parseError: true } } }) }
   catch { return [] }
 }
 
@@ -47,27 +47,31 @@ export function chainedLedgerWriter(path, { signingKey = loadSigningKey() } = {}
   const es = readEntries(path)
   let prevHash = es[es.length - 1]?.hash || GENESIS
   let seq = es.length
+  if (es.some((e) => e.__parseError)) throw new Error('ledger corrupt — refusing to extend (fail-closed)')
   return (audit) => {
-    const body = { ...audit, seq: seq++, prevHash }
-    const hash = hashEntry(body)                 // hash 는 hash·sig·pub *없는* 본문에 대해
-    prevHash = hash
+    const body = { ...audit, seq, prevHash }
+    const hash = hashEntry(body)
     let entry = { ...body, hash }
-    if (signingKey) { const { wsig, wpub } = signBody(entry, signingKey); entry = { ...entry, wsig, wpub } }   // 증인 서명(opt-in)
-    try { fs.appendFileSync(path, JSON.stringify(entry) + '\n') } catch { /* best-effort */ }
+    if (signingKey) { const { wsig, wpub } = signBody(entry, signingKey); entry = { ...entry, wsig, wpub } }
+    // 쓰기 실패는 fail-closed: 성공 후에만 seq/prevHash 전진, 예외를 호출자(guard)가 deny 로 전환.
+    fs.appendFileSync(path, JSON.stringify(entry) + '\n', { mode: 0o600 })
+    seq++; prevHash = hash
     return hash
   }
 }
 
 /** 원장 무결성 검증 — 체인을 걸어 위변조/삭제/삽입/순서변경을 탐지. IETF AAT: 누구든 replay 로 검증.
  *  return { ok, entries, head?, brokenAt?, reason? }. 평범한(비체인) 원장은 ok:false(정직 — 검증 불가). */
-export function verifyLedger(path) {
+export function verifyLedger(path, { pinnedPublicKey = null, expectedHead = null } = {}) {
   const es = readEntries(path)
-  if (!es.length) return { ok: true, entries: 0, head: GENESIS }
+  if (!es.length) return expectedHead && expectedHead !== GENESIS ? { ok: false, entries: 0, head: GENESIS, reason: 'ledger empty but anchored head exists — deleted' } : { ok: true, entries: 0, head: GENESIS }
   let prev = GENESIS; let signed = 0
   for (let i = 0; i < es.length; i++) {
     const { hash, wsig, wpub, ...body } = es[i]   // wsig/wpub = 증인 서명 메타(데이터 sig 는 body 에 유지)
     if (body.prevHash !== prev) return { ok: false, entries: es.length, brokenAt: i, reason: 'prevHash mismatch — entry deleted/inserted/reordered' }
     if (!hash || hashEntry(body) !== hash) return { ok: false, entries: es.length, brokenAt: i, reason: 'hash mismatch — entry content tampered' }
+    if (es[i].__parseError) return { ok: false, entries: es.length, brokenAt: i, reason: 'unparseable ledger line — corrupt/truncated' }
+    if (pinnedPublicKey && (!wsig || !wpub || wpub.trim() !== pinnedPublicKey.trim())) return { ok: false, entries: es.length, brokenAt: i, reason: 'witness key mismatch/missing — pinned key required (forged self-signed ledger rejected)' }
     if (wsig && wpub) {   // 증인 서명 검증(opt-in)
       let ok = false; try { ok = edVerify(null, Buffer.from(canonicalJson({ ...body, hash })), createPublicKey(wpub), Buffer.from(wsig, 'base64')) } catch { ok = false }
       if (!ok) return { ok: false, entries: es.length, brokenAt: i, reason: 'signature invalid — witness forged or tampered' }
@@ -75,5 +79,6 @@ export function verifyLedger(path) {
     }
     prev = hash
   }
+  if (expectedHead && prev !== expectedHead) return { ok: false, entries: es.length, head: prev, reason: 'head mismatch vs anchored head — tail truncation/rewrite suspected' }
   return { ok: true, entries: es.length, head: prev, signed }
 }

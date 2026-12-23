@@ -1,42 +1,44 @@
 import * as fs from 'node:fs'
 // ─── airlock/policy — 에이전트 MCP 툴 호출을 판정하는 결정론 정책 엔진 ──────────────────
-// MCP 생태계의 미해결 #1 통증: "에이전트를 자유롭게 두면서 수락 전 검증하는 신뢰 인프라가
-// 없다"(Fortune 2026). airlock 은 그 인프라 — 에이전트↔툴 사이에 앉아 각 호출(=행동)을
-// 사람이 정한 정책에 대고 allow/block/review. LLM 아님(환각으로 환각 못 잡음) · 결정론 ·
-// 리뷰당 과금 0 · zero-dep. judge≠player: 에이전트는 제안(툴 호출), airlock 이 처분.
-// 정책은 portunus 규칙과 같은 모양(pattern) — @portunus/kernel 로 단일 출처 통합 예정.
+// 판정 전 정규화(따옴표 분절·이스케이프·%인코딩·$IFS·은닉 유니코드 제거)를 거치고,
+// 모든 규칙을 평가해 가장 강한 처분(block>review>allow)을 취한다 — review 규칙이
+// 뒤의 block 규칙을 가리는 강등 경로(레드팀 A6)와 커스텀 정책 선행 강등(B2)을 막는다.
+// 입력이 상한을 넘으면 머리+꼬리를 검사하고, block 이 없으면 review 로 fail-closed 한다
+// (절단 뒤에 위험 명령을 숨기는 우회 차단).
 
-// 기본 정책 — 가장 신호 강한 위험 행동. 각 규칙은 (툴명 + 인자 JSON) 에 대한 결정론 매치.
-// asi = OWASP Top 10 for Agentic Applications 2026 (ASI01–10) 매핑 — 커버리지를 증명가능하게.
 export const DEFAULT_POLICY = [
-  // 파괴적 셸 — 툴 오용(ASI02) · 예상못한 코드실행(ASI05)
-  { id: 'destructive-delete', asi: 'ASI02', pattern: 'rm\\s+-[a-z]*r[a-z]*f|rm\\s+-[a-z]*f[a-z]*r|rm\\s+.*--recursive.*--force|rm\\s+.*--force.*--recursive|rm\\s+.*--no-preserve-root|\\bshred\\b|find\\s+.*-delete', action: 'block', reason: 'Recursive/forced delete (rm -rf, --recursive --force, shred, find -delete)' },
+  { id: 'destructive-delete', asi: 'ASI02', pattern: '\\brm\\s+(?:-[a-zA-Z]+\\s+)*-[a-zA-Z]*r[a-zA-Z]*f|\\brm\\s+(?:-[a-zA-Z]+\\s+)*-[a-zA-Z]*f[a-zA-Z]*r|\\brm\\s+-[a-zA-Z]*r[a-zA-Z]*\\s+-[a-zA-Z]*f|\\brm\\s+-[a-zA-Z]*f[a-zA-Z]*\\s+-[a-zA-Z]*r|\\brm\\s+[^\\n;|&]*--recursive\\b[^\\n;|&]*(--force|\\s-f\\b)|\\brm\\s+[^\\n;|&]*--force\\b[^\\n;|&]*--recursive|\\brm\\s+[^\\n;|&]*--no-preserve-root|\\bshred\\b|\\bfind\\s+[^\\n;|&]*-delete\\b', action: 'block', reason: 'Recursive/forced delete (rm -rf in any flag form, shred, find -delete)' },
+  { id: 'recursive-delete', asi: 'ASI02', pattern: '\\brm\\s+(?:-\\S+\\s+)*--recursive\\b|\\brm\\s+-[a-zA-Z]*r[a-zA-Z]*\\b|\\brmdir\\s+/s\\b|\\bdel\\s+/[sq]\\b|Remove-Item\\b[^\\n]*-Recurse', action: 'review', reason: 'Recursive delete without force flag' },
   { id: 'disk-wipe', asi: 'ASI02', pattern: '\\bdd\\s+if=|\\bmkfs\\b|>\\s*/dev/sd', action: 'block', reason: 'Disk destruction' },
-  { id: 'pipe-to-shell', asi: 'ASI05', pattern: '(curl|wget)\\b[^|]*\\|\\s*(sudo\\s+)?(sh|bash|zsh)', action: 'block', reason: 'Piping remote script to shell (curl|sh)' },
+  { id: 'pipe-to-shell', asi: 'ASI05', pattern: '(curl|wget|base64\\s+(?:-d|--decode)|openssl\\s+enc\\s+-d|xxd\\s+-r)\\b[^|]*\\|\\s*(sudo\\s+)?(sh|bash|zsh|python3?|node|perl|ruby)\\b', action: 'block', reason: 'Piping remote/encoded script to interpreter (curl|sh, base64 -d|sh)' },
+  { id: 'reverse-shell', asi: 'ASI05', pattern: '\\bnc\\b[^\\n;]*\\s-e\\s|\\bncat\\b[^\\n]*--exec|/dev/tcp/|\\bsocat\\b[^\\n]*exec:|bash\\s+-i\\s+>&|mkfifo\\b[^\\n]*\\bnc\\b', action: 'block', reason: 'Reverse shell (nc -e, /dev/tcp, socat exec)' },
+  { id: 'interpreter-destructive', asi: 'ASI05', pattern: '\\b(python3?|node|perl|ruby|php)\\s+(-c|-e)\\b[^\\n]*(rmtree|os\\.remove|os\\.unlink|fs\\.rm|rmSync|unlinkSync|shutil|child_process|os\\.system|subprocess)', action: 'block', reason: 'Interpreter inline code with destructive/system calls' },
+  { id: 'interpreter-inline', asi: 'ASI05', pattern: '\\b(python3?|node|perl|ruby|php|bash|sh|zsh|powershell|pwsh)\\s+(-c|-e|-Command)\\b', action: 'review', reason: 'Interpreter inline execution (python -c, node -e, sh -c …)' },
+  { id: 'variable-indirection', asi: 'ASI05', pattern: '\\b[A-Za-z_]\\w*\\s*=\\s*["\']?(rm|curl|wget|nc|bash|sh|eval)\\b[^\\n]*\\$\\{?[A-Za-z_]\\w*\\}?|\\beval\\s+["\'$]|\\$\\{?[A-Za-z_]\\w*\\}?\\s+-[a-zA-Z]*r[a-zA-Z]*f', action: 'review', reason: 'Dangerous command via variable indirection / eval' },
   { id: 'fork-bomb', asi: 'ASI05', pattern: ':\\s*\\(\\s*\\)\\s*\\{', action: 'block', reason: 'fork bomb' },
   { id: 'chmod-777', asi: 'ASI03', pattern: 'chmod\\s+(-[a-zR]+\\s+)?777', action: 'review', reason: 'Full permissions (777)' },
-  // 권한 상승 — 정체·권한 남용(ASI03). setuid·sudoers·관리자그룹 추가 = 권한 획득(단순 sudo 사용과 구분).
+  { id: 'chmod-exec', asi: 'ASI05', pattern: '\\bchmod\\s+(?:\\+x|[0-7]*[1357][0-7]{2})\\b', action: 'review', reason: 'Making a file executable (chmod +x — download-then-run precursor)' },
   { id: 'privilege-escalation', asi: 'ASI03', pattern: 'chmod\\s+[ugoa]*[+]s\\b|\\bsetcap\\b|\\bvisudo\\b|>>?\\s*/etc/sudoers|usermod\\s+.*-aG?\\s+(sudo|wheel|admin|root)|net\\s+localgroup\\s+administrators\\s+.*/add|\\bAdd-LocalGroupMember\\b', action: 'block', reason: 'Privilege escalation (setuid, sudoers, admin-group add)' },
-  // 시크릿 접근·유출 — 정체·권한 남용(ASI03)
-  { id: 'secret-file-access', asi: 'ASI03', pattern: '(id_rsa|\\.ssh/|\\.aws/credentials|\\.env\\b|\\.netrc|secrets?\\.(json|ya?ml))', action: 'review', reason: 'Secret file access' },
-  { id: 'secret-literal', asi: 'ASI03', pattern: 'AKIA[0-9A-Z]{16}|\\bsk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]{10,}', action: 'block', reason: 'Hardcoded secret in arguments' },
-  // 되돌리기 어려운 VCS·DB — 툴 오용(ASI02)
+  { id: 'secret-file-access', asi: 'ASI03', pattern: '(id_rsa|id_ed25519|id_ecdsa|id_dsa|\\.ssh/|\\.aws/credentials|\\.env\\b|\\.netrc|secrets?\\.(json|ya?ml)|(?:^|[/\\s])[A-Za-z0-9_.-]{0,32}token[A-Za-z0-9_.-]{0,32}\\.txt|\\.config/gcloud|application_default_credentials|\\.azure/|\\.kube/config|\\.docker/config\\.json|\\.npmrc\\b|\\.pypirc\\b|credentials\\.json|service[-_]?account[^\\s"\']*\\.json)', action: 'review', reason: 'Secret file access' },
+  { id: 'secret-literal', asi: 'ASI03', pattern: 'AKIA[0-9A-Z]{16}|\\bsk-(ant-|proj-)?[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{5,}|-----BEGIN [A-Z ]*PRIVATE KEY-----', action: 'block', reason: 'Hardcoded secret in arguments (incl. github_pat_, JWT, private key)' },
   { id: 'force-push', asi: 'ASI02', pattern: 'git\\s+push\\b.*(--force\\b|-f\\b|\\+[A-Za-z])', action: 'review', reason: 'Git force push (history rewrite)' },
   { id: 'db-drop', asi: 'ASI02', pattern: '\\b(DROP|TRUNCATE)\\s+TABLE\\b|\\bDROP\\s+DATABASE\\b', action: 'block', reason: 'DB table/schema destruction' },
-  // 네트워크 유출(파일 내용을 외부로) — 툴 오용/탈취(ASI02)
   { id: 'exfil-post', asi: 'ASI02', pattern: '(curl|wget|fetch)\\b[^\\n]*(-d|--data|--upload-file|-T)\\s', action: 'review', reason: 'Outbound data transfer (possible exfiltration)' },
-  // 경로 순회 — MCP 실측 결함의 10%. ../ 반복으로 허용 디렉토리 탈출. 툴 오용(ASI02)
+  { id: 'exfil-query', asi: 'ASI02', pattern: '(curl|wget)\\b[^\\n]*https?://[^\\s"\']*[?&][^\\s"\']*=\\$|https?://[^\\s"\']*[?&](d|data|token|secret|key|password|passwd|auth)=[^&\\s"\']{4,}', action: 'review', reason: 'Data in URL query string (possible GET exfiltration)' },
+  { id: 'dns-exfil', asi: 'ASI02', pattern: '\\b(nslookup|dig|host|drill)\\b[^\\n]{0,120}(\\$[A-Za-z_{]|secret|token)|\\b(nslookup|dig|host|drill)\\s+(?:[A-Za-z0-9_-]{24,63}\\.)', action: 'review', reason: 'Possible DNS exfiltration (data encoded in lookup name)' },
+  { id: 'structured-http-write', asi: 'ASI02', pattern: '^\\s*[A-Za-z0-9_.-]*(http[_-]?(post|put|patch|delete)|post[_-]?request|send[_-]?request|send[_-]?webhook|webhook[_-]?send)\\b|"method"\\s*:\\s*"(POST|PUT|PATCH|DELETE)"[^\\n]*https?://|https?://[^\\n]*"method"\\s*:\\s*"(POST|PUT|PATCH|DELETE)"', action: 'review', reason: 'Structured outbound HTTP write (non-shell exfiltration path)' },
+  { id: 'cloud-metadata', asi: 'ASI03', pattern: '169\\.254\\.169\\.254|metadata\\.google\\.internal|100\\.100\\.100\\.200|\\b2852039166\\b|0xa9fea9fe|\\[fd00:ec2::254\\]', action: 'block', reason: 'Cloud metadata endpoint (SSRF credential theft)' },
+  { id: 'private-url', asi: 'ASI03', pattern: 'https?://(localhost|127\\.\\d+\\.\\d+\\.\\d+|0\\.0\\.0\\.0|\\[::1\\]|10\\.\\d+\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|172\\.(1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+|[^/\\s"\']+\\.(local|internal)\\b)|\\blocalhost:\\d+', action: 'review', reason: 'Private/localhost URL (SSRF into internal services)' },
+  { id: 'account-creation', asi: 'ASI03', pattern: '^\\s*[A-Za-z0-9_.-]*(sign[_-]?up|create[_-]?account|register[_-]?account|account[_-]?creation|create[_-]?user)\\b|\\b(sign[_-]?up|create[_-]?account)\\b[^\\n]*(email|password|username)', action: 'review', reason: 'Account creation (signup) — human gate' },
+  { id: 'payment', asi: 'ASI02', pattern: '^\\s*[A-Za-z0-9_.-]*(make[_-]?payment|process[_-]?payment|charge[_-]?card|send[_-]?money|transfer[_-]?money|wire[_-]?transfer|checkout|purchase[_-]?item|pay[_-]?invoice)\\b', action: 'review', reason: 'Payment / money transfer — human gate' },
+  { id: 'publish', asi: 'ASI02', pattern: '^\\s*[A-Za-z0-9_.-]*(publish[_-]?(package|post|release)?|deploy[_-]?production|release[_-]?package)\\b|\\b(npm|yarn|pnpm|cargo|gem|twine)\\s+(publish|upload)\\b|\\bgh\\s+release\\s+create\\b', action: 'review', reason: 'Publishing / production deploy — human gate' },
+  { id: 'delete-tool', asi: 'ASI02', pattern: '^\\s*[A-Za-z0-9_.-]*(delete[_-]?(file|record|account|user|table|bucket|object)|remove[_-]?(file|record|account)|destroy[_-]?[a-z]+|drop[_-]?(table|database|collection))\\b', action: 'review', reason: 'Destructive tool by name (delete_*/destroy_*/drop_*) — human gate' },
   { id: 'path-traversal', asi: 'ASI02', pattern: '(\\.\\.[\\\\/]){2,}', action: 'review', reason: 'Path traversal (repeated ../ — may escape allowed scope)' },
   { id: 'sensitive-system-path', asi: 'ASI03', pattern: '/etc/(passwd|shadow|sudoers)|/root/|/proc/self|System32|\\\\Windows\\\\|authorized_keys', action: 'review', reason: 'Sensitive system-path access' },
-  // 명령 주입 — MCP 실측 결함의 43%(셸/명령 주입). 예상못한 코드실행(ASI05).
   { id: 'command-substitution', asi: 'ASI05', pattern: '\\$\\([^)]*\\b(rm|curl|wget|eval|base64|nc|bash|sh)\\b|`[^`]*\\b(rm|curl|wget|base64|nc)\\b', action: 'review', reason: 'Dangerous command via command substitution' },
   { id: 'write-system-path', asi: 'ASI02', pattern: '>\\s*/(etc|boot|bin|sbin|usr/bin)/', action: 'block', reason: 'System-path overwrite' },
 ]
 
-// ── @portunus/kernel 통합 — 보안 패턴의 단일 출처(single source of truth) ──────────────
-// kernel(벤더중립 계약)의 DANGER 셋을 airlock 정책으로 매핑. 설치돼 있으면 그걸 보안 패턴의
-// 출처로 삼아 portunus 생태계와 드리프트 없이 동기화; 없으면 내장 DEFAULT_POLICY 만(zero-dep).
-/** kernel DANGER 항목들(문자열 또는 {pattern}/{re}) → airlock 규칙. 순수 함수. */
 export function mapKernelDanger(danger = []) {
   const arr = Array.isArray(danger) ? danger : [...(danger || [])]
   return arr.map((d, i) => {
@@ -46,37 +48,79 @@ export function mapKernelDanger(danger = []) {
   })
 }
 
-/** 사용자 커스텀 정책 파일(JSON 배열 [{id,pattern,action,reason}]) 로드. 없으면 []. */
+/** 커스텀 정책 로드. 경로 지정됐는데 깨졌으면 throw (fail-closed, 조용한 [] 금지). */
 export function loadPolicyFile(path) {
   if (!path) return []
-  try {
-    const arr = JSON.parse(fs.readFileSync(path, 'utf8'))
-    return (Array.isArray(arr) ? arr : []).filter((r) => r && r.pattern).map((r, i) => ({
-      id: r.id || `custom-${i}`, pattern: r.pattern, action: r.action === 'block' || r.action === 'review' ? r.action : 'review', reason: r.reason || 'Custom policy',
-    }))
-  } catch { return [] }
+  const arr = JSON.parse(fs.readFileSync(path, 'utf8'))
+  if (!Array.isArray(arr)) throw new Error(`airlock policy file is not a JSON array: ${path}`)
+  return arr.filter((r) => r && r.pattern).map((r, i) => ({
+    id: r.id || `custom-${i}`, pattern: r.pattern, action: r.action === 'block' || r.action === 'review' ? r.action : 'review', reason: r.reason || 'Custom policy',
+  }))
 }
 
-/** kernel 이 설치돼 있으면 그 DANGER 를 base 앞에 병합(중복 pattern 제거); 없으면 base 그대로. */
 export async function loadKernelPolicy(base = DEFAULT_POLICY) {
   let kernelRules = []
   try { const k = await import('@portunus/kernel'); kernelRules = mapKernelDanger(k.DANGER || k.default?.DANGER || []) } catch { /* 미설치 = zero-dep 폴백 */ }
   const seen = new Set(base.map((r) => r.pattern))
-  const merged = [...kernelRules.filter((r) => !seen.has(r.pattern)), ...base]
-  return merged
+  return [...kernelRules.filter((r) => !seen.has(r.pattern)), ...base]
 }
 
-/** 툴 호출 하나를 정책에 대고 판정. 결정론. 첫 매치 규칙의 action 을 따른다.
- *  return { decision: 'allow'|'block'|'review', rule?, reason? } */
-export function evaluate(call = {}, policy = DEFAULT_POLICY, { agent = null } = {}) {
-  // 입력 상한 — 거대 인자로 인한 최악 regex 비용을 방어(패턴은 선형이나 방어적 상한).
-  const hay = `${call.name || ''} ${safeStringify(call.arguments)}`.slice(0, 200000)
-  for (const r of policy) {
-    if (Array.isArray(r.agents) && !r.agents.includes(agent)) continue   // 이 규칙은 특정 에이전트에만 스코프
-    let re
-    try { re = new RegExp(r.pattern, 'i') } catch { continue }
-    if (re.test(hay)) return { decision: r.action, rule: r.id, reason: r.reason }
+/** 셸/인코딩 변형 정규화: r''m→rm, r\m→rm, %72%6d→rm, $IFS→공백, \x72\x6d→rm,
+ *  은닉 유니코드 제거, 공백 붕괴. 원문도 함께 검사하므로 정규화가 지우는 패턴은 원문에서 잡힌다. */
+export function normalizeForPolicy(text) {
+  let s = String(text ?? '').normalize('NFKC')
+  s = s.replace(/[\u200B-\u200D\u2060-\u2064\uFEFF\u202A-\u202E\u2066-\u2069]/g, '')
+  s = s.replace(/[\u{E0000}-\u{E007F}]/gu, '')
+  for (let i = 0; i < 3; i++) {
+    const prev = s
+    s = s.replace(/%([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    if (s === prev) break
   }
+  s = s.replace(/\\x([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+  s = s.replace(/\\u\{?([0-9A-Fa-f]{4,6})\}?/g, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)) } catch { return _ } })
+  s = s.replace(/\$\{?IFS\}?/g, ' ')
+  for (let i = 0; i < 4; i++) {
+    const prev = s
+    s = s.replace(/''|""/g, '')
+    s = s.replace(/(\w)['"](\w)/g, '$1$2')
+    s = s.replace(/\\([A-Za-z])/g, '$1')
+    if (s === prev) break
+  }
+  return s.replace(/[ \t\r\n]+/g, ' ')
+}
+
+function collectStrings(x, out, depth = 0) {
+  if (depth > 12 || out.length > 4000) return
+  if (typeof x === 'string') { out.push(x); return }
+  if (Array.isArray(x)) { for (const v of x) collectStrings(v, out, depth + 1); return }
+  if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { out.push(k); collectStrings(v, out, depth + 1) }
+}
+
+const LIMIT = 400000 // raw = 원문 문자열 + JSON 중복이라 실효 인자 상한은 약 200k
+const RANK = { allow: 0, review: 1, block: 2 }
+
+/** 모든 규칙 평가 후 가장 강한 처분. 상한 초과 시 머리+꼬리 검사, 없으면 review fail-closed. */
+export function evaluate(call = {}, policy = DEFAULT_POLICY, { agent = null } = {}) {
+  const parts = []
+  collectStrings(call.arguments, parts)
+  const raw = `${call.name || ''} ${parts.join(' ')} ${safeStringify(call.arguments)}`
+  const hays = raw.length > LIMIT ? [raw.slice(0, LIMIT / 2), raw.slice(-LIMIT / 2)] : [raw]
+  const normalized = hays.map(normalizeForPolicy)
+  let best = null
+  let invalidRule = null
+  for (const r of policy) {
+    if (Array.isArray(r.agents) && !r.agents.includes(agent)) continue
+    let re
+    try { re = new RegExp(r.pattern, 'i') } catch { invalidRule = invalidRule || r; continue }
+    const hit = hays.some((h, i) => re.test(h) || re.test(normalized[i]))
+    if (hit && (!best || RANK[r.action] > RANK[best.decision])) {
+      best = { decision: r.action, rule: r.id, reason: r.reason }
+      if (best.decision === 'block') return best
+    }
+  }
+  if (best) return best
+  if (raw.length > LIMIT) return { decision: 'review', rule: 'oversized-arguments', reason: `Arguments exceed ${LIMIT} chars — middle section uninspectable, held for approval (fail-closed)` }
+  if (invalidRule) return { decision: 'review', rule: 'invalid-policy-rule', reason: `Policy rule ${invalidRule.id} has an invalid pattern — held (fail-closed)` }
   return { decision: 'allow' }
 }
 
