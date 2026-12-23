@@ -16,6 +16,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Version consistency (package.json is canon; fail on drift or npm regression)
+        run: |
+          npm_latest="$(npm view mcp-airlock version)"
+          node scripts/check-version-consistency.mjs . --require-server-json --npm-latest "$npm_latest"
       - name: Syntax check all modules
         run: |
           for f in *.mjs examples/*.mjs scripts/*.mjs; do
