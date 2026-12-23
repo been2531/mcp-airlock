@@ -20,19 +20,19 @@ function forward(u, lib, method, headers, body, res) {
 }
 
 /** HTTP 거버넌스 프록시 서버 생성. tools/call 은 guard, 나머지는 그대로 포워드. */
-export function startHttpProxy({ port, upstream, guard, policy = DEFAULT_POLICY, log = () => {}, approvals = new Set(), rateGuard } = {}) {
+export function startHttpProxy({ port, upstream, guard, policy = DEFAULT_POLICY, log = () => {}, approvals = new Set(), onApprovalConsumed, rateGuard, host = process.env.AIRLOCK_HTTP_HOST || '127.0.0.1' } = {}) {
   const u = new URL(upstream)
   const lib = u.protocol === 'https:' ? https : http
   const server = http.createServer((req, res) => {
     const headers = { ...req.headers, host: u.host }
     if (req.method !== 'POST') { return forward(u, lib, req.method, headers, null, res) } // GET(SSE 오픈) 등 그대로
     let body = ''
-    req.on('data', (c) => { body += c })
+    req.on('data', (c) => { body += c; if (body.length > 1000000) { res.writeHead(413); res.end('airlock: body too large'); req.destroy() } })
     req.on('end', () => {
       let msg
       try { msg = JSON.parse(body) } catch { return forward(u, lib, 'POST', headers, body, res) }
       const identity = { agent: msg?.params?.clientInfo?.name || null, principal: process.env.AIRLOCK_PRINCIPAL || null }
-      const g = guard(msg, { policy, log, approvals, rateGuard, identity })
+      const g = guard(msg, { policy, log, approvals, onApprovalConsumed, rateGuard, identity })
       if (g.action === 'deny') {
         const payload = JSON.stringify(g.response)          // 배치면 배열, 아니면 단일 — 그대로
         res.writeHead(200, { 'content-type': 'application/json' })
@@ -41,6 +41,6 @@ export function startHttpProxy({ port, upstream, guard, policy = DEFAULT_POLICY,
       forward(u, lib, 'POST', headers, body, res)           // 허용 → upstream 으로
     })
   })
-  server.listen(port)
+  server.listen(port, host) // 기본 loopback — 무인증 전 인터페이스 노출 금지
   return server
 }
