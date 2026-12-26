@@ -250,6 +250,45 @@ if (_entry.endsWith('airlock.mjs') || /(^|[\\/])mcp-airlock(\.cmd)?$/.test(_entr
     const { report, renderReport } = await import('./report.mjs')
     const r = report(LEDGER)
     console.log(argv.includes('--json') ? JSON.stringify(r, null, 2) : renderReport(r))
+  } else if (sub === 'telemetry') {
+    // 유닛 텔레메트리 표준 JSON 내보내기 훅(오픈코어) — unit-end-adapter.mjs --unit mcp-airlock 가
+    // 그대로 읽는 파일을 만든다. --telemetry-out <path> 를 줬을 때만 파일 기록(기본 비활성 → 기존
+    // airlock CLI 동작 그대로). 미측정은 null, 음수·NaN 은 fail-closed(exit 1, 파일 안 씀).
+    const { exportUnitTelemetry } = await import('./telemetry.mjs')
+    const SPEC = { '--window-days': 'windowDays', '--views': 'views', '--conversions': 'conversions', '--revenue-usd': 'revenueUsd', '--cost-usd': 'costUsd', '--days-since-launch': 'daysSinceLaunch' }
+    const USAGE = 'Usage: mcp-airlock telemetry [--window-days n] [--views n] [--conversions n] [--revenue-usd x] [--cost-usd x] [--days-since-launch n] [--unit-id id] [--telemetry-out <path>] [--json]'
+    const metrics = {}; let telemetryOut = null; let unitId
+    for (let i = 1; i < argv.length; i++) {
+      const tok = argv[i]
+      if (tok === '--json') continue
+      if (tok === '--help' || tok === '-h') { console.error(USAGE); process.exit(0) }
+      const next = argv[i + 1]
+      if (next === undefined) { console.error(`airlock telemetry: ${tok} needs a value\n${USAGE}`); process.exit(2) }
+      if (tok === '--telemetry-out') { telemetryOut = next; i++; continue }
+      if (tok === '--unit-id') { unitId = next; i++; continue }
+      if (Object.prototype.hasOwnProperty.call(SPEC, tok)) {
+        const raw = String(next).trim()
+        // 미측정 표기(null/빈 값)는 null 유지 — 0 으로 지어내지 않는다.
+        metrics[SPEC[tok]] = raw === '' || /^null$/i.test(raw) ? null : Number(raw); i++; continue
+      }
+      console.error(`airlock telemetry: unknown argument '${tok}'\n${USAGE}`); process.exit(2)
+    }
+    const result = exportUnitTelemetry({ ...metrics, ...(unitId !== undefined ? { unitId } : {}) })
+    if (!result.ok) {
+      if (argv.includes('--json')) console.log(JSON.stringify(result, null, 2))
+      else console.error(`⛔ airlock telemetry: ${result.code} — ${result.reasons.join(', ')}`)
+      process.exit(1)
+    }
+    if (telemetryOut) {
+      const pathm = await import('node:path')
+      const outPath = pathm.resolve(telemetryOut)
+      try { fs.mkdirSync(pathm.dirname(outPath), { recursive: true }); fs.writeFileSync(outPath, JSON.stringify(result, null, 2) + '\n', 'utf8') }
+      catch (e) { console.error(`airlock telemetry: cannot write '${telemetryOut}' — ${(e && e.message) || e}`); process.exit(2) }
+      if (argv.includes('--json')) console.log(JSON.stringify(result, null, 2))
+      else console.error(`✓ airlock telemetry: wrote ${outPath} · unit=${result.unitId} · ${result.missing.length ? `unmeasured(null) ${result.missing.join(', ')}` : 'all measured'}`)
+    } else {
+      console.log(JSON.stringify(result, null, 2))
+    }
   } else if (sub === 'coverage') {
     // OWASP Agentic (ASI) Top 10 커버리지 — 활성 정책 기준으로 계산(증명가능·정직).
     const { coverage, renderCoverage } = await import('./asi.mjs')
@@ -327,6 +366,7 @@ if (_entry.endsWith('airlock.mjs') || /(^|[\\/])mcp-airlock(\.cmd)?$/.test(_entr
       console.error('  mcp-airlock                                      standalone MCP server (policy-check tools)')
       console.error('  mcp-airlock demo                                 5-second live demo')
       console.error('  mcp-airlock policy | pending | approve <sig> | approvals | report   operations')
+      console.error('  mcp-airlock telemetry [--window-days n ...] [--telemetry-out <file>]   export standard unit telemetry JSON')
       console.error(`  ${DEFAULT_POLICY.length} built-in policy rules · ledger ${LEDGER} · approvals ${APPROVALS}`)
       process.exit(0)
     }
