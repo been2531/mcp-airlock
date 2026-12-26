@@ -104,10 +104,39 @@ mcp-airlock policy [--json]                 show the active policy (what gets bl
 mcp-airlock pending                         list actions waiting for your approval
 mcp-airlock approve <sig>                   approve a held call signature (identical calls then pass)
 mcp-airlock report [--json]                 EU AI Act Art.12 governance record from the ledger
+mcp-airlock telemetry [...] --telemetry-out <file>   standard unit telemetry JSON export (open-core hook)
 mcp-airlock verify                          re-check the hash-chain (trust no issuer, offline)
 ```
 
 `block` = hard-forbidden (never approvable). `review` = held until you `approve` its signature.
+
+## Unit telemetry export (open-core hook)
+
+`mcp-airlock telemetry` writes the standard unit-telemetry JSON that a Foundry core's
+`scripts/unit-end-adapter.mjs --unit mcp-airlock --telemetry <file>` reads directly.
+The public package imports no Foundry code and touches no network — the shape is a plain
+contract (the same six readings and bounds as the core's `unit-telemetry-adapter`).
+
+```
+mcp-airlock telemetry --window-days 7 --views 30 --conversions 0 \
+  --revenue-usd 0 --cost-usd 0 --days-since-launch 3 --telemetry-out telemetry.json
+```
+
+```json
+{
+  "ok": true, "code": "UNIT_TELEMETRY_READY", "schema": "mcp-airlock/unit-telemetry/v1",
+  "unitId": "airlock", "windowDays": 7, "views": 30, "conversions": 0,
+  "revenueUsd": 0, "costUsd": 0, "daysSinceLaunch": 3,
+  "missing": [], "digest": "<sha256 of the canonical record>"
+}
+```
+
+- **Unmeasured stays `null`** (listed in `missing`) — never fabricated as `0`. The core adapter
+  rejects a `null` with `MISSING_MEASUREMENT` (honest fail-closed).
+- **Fail-closed**: negative, NaN/Infinity, non-integer (where an integer is required),
+  out-of-range, or `conversions > views` → exit 1, `UNIT_TELEMETRY_INVALID`, no file written.
+- **Default off**: without `--telemetry-out` the JSON goes to stdout only; existing airlock CLI
+  behavior is unchanged. Same input → same `digest` (deterministic, no clock).
 
 ## Customize the policy
 

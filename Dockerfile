@@ -13,7 +13,7 @@ WORKDIR /app
 
 # Only the runtime sources (mirrors package.json "files"); no install step,
 # airlock has zero dependencies.
-COPY airlock.mjs policy.mjs asi.mjs scopes.mjs ledger.mjs report.mjs http.mjs tools.mjs package.json LICENSE ./
+COPY airlock.mjs policy.mjs asi.mjs scopes.mjs ledger.mjs report.mjs http.mjs tools.mjs telemetry.mjs package.json LICENSE ./
 COPY examples/mock-mcp-server.mjs ./examples/
 
 # Ledger/approvals default to the working directory; in a container that is
