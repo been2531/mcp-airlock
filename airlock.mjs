@@ -289,6 +289,11 @@ if (_entry.endsWith('airlock.mjs') || /(^|[\\/])mcp-airlock(\.cmd)?$/.test(_entr
     } else {
       console.log(JSON.stringify(result, null, 2))
     }
+  } else if (sub === 'scan') {
+    // MCP 설정 감사(정적·결정론) — CLI 와 GitHub Action(been2531/mcp-airlock) 이 같은 스캐너를 쓴다.
+    // fail-on 이상 발견 → exit 1, 설정/정책 오류 → exit 2. (scan.mjs 가 GITHUB_OUTPUT·요약도 기록)
+    const { scanCli } = await import('./scan.mjs')
+    process.exitCode = await scanCli(argv.slice(1))
   } else if (sub === 'coverage') {
     // OWASP Agentic (ASI) Top 10 커버리지 — 활성 정책 기준으로 계산(증명가능·정직).
     const { coverage, renderCoverage } = await import('./asi.mjs')
@@ -365,6 +370,7 @@ if (_entry.endsWith('airlock.mjs') || /(^|[\\/])mcp-airlock(\.cmd)?$/.test(_entr
       console.error('Usage:\n  mcp-airlock -- <mcp-server-cmd> [args...]   agent↔server governance proxy')
       console.error('  mcp-airlock                                      standalone MCP server (policy-check tools)')
       console.error('  mcp-airlock demo                                 5-second live demo')
+      console.error('  mcp-airlock scan [paths...] [--fail-on block|review|none]  audit MCP configs (CI gate)')
       console.error('  mcp-airlock policy | pending | approve <sig> | approvals | report   operations')
       console.error('  mcp-airlock telemetry [--window-days n ...] [--telemetry-out <file>]   export standard unit telemetry JSON')
       console.error(`  ${DEFAULT_POLICY.length} built-in policy rules · ledger ${LEDGER} · approvals ${APPROVALS}`)

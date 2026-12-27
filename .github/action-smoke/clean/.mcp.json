@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "mcp-airlock@0.11.1", "--", "npx", "-y", "@modelcontextprotocol/server-filesystem@2026.7.4", "/workspace"]
+    },
+    "remote-docs": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "mcp-airlock@0.11.1", "http", "--upstream", "https://mcp.example.com/mcp"]
+    }
+  }
+}

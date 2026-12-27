@@ -1,0 +1,102 @@
+name: Action smoke
+
+# Exercises the root action.yml end-to-end (uses: ./) against committed fixtures:
+# clean config passes, risky config fails with exit-code 1, fail-on thresholds behave.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  action-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Unit tests (scanner)
+        run: node --test scan.test.mjs
+
+      - name: 'Scan — clean fixture (uses: ./ with a directory config-path)'
+        id: clean
+        uses: ./
+        with:
+          config-path: .github/action-smoke/clean
+          fail-on: review
+
+      - name: Assert clean passes with both servers guarded
+        env:
+          EXIT: ${{ steps.clean.outputs.exit-code }}
+          SUMMARY: ${{ steps.clean.outputs.summary }}
+          BLOCK: ${{ steps.clean.outputs.block-count }}
+          REVIEW: ${{ steps.clean.outputs.review-count }}
+        run: |
+          echo "$SUMMARY"
+          test "$EXIT" = "0"
+          test "$BLOCK" = "0"
+          test "$REVIEW" = "0"
+          echo "$SUMMARY" | grep -q "2/2 guarded"
+          echo "$SUMMARY" | grep -q "PASS"
+
+      - name: Scan — risky fixture (expected to fail the step)
+        id: risky
+        continue-on-error: true
+        uses: ./
+        with:
+          config-path: .github/action-smoke/risky/.mcp.json
+          fail-on: review
+
+      - name: Assert risky fails closed (exit 1, 2 block + 4 review)
+        env:
+          OUTCOME: ${{ steps.risky.outcome }}
+          EXIT: ${{ steps.risky.outputs.exit-code }}
+          SUMMARY: ${{ steps.risky.outputs.summary }}
+          BLOCK: ${{ steps.risky.outputs.block-count }}
+          REVIEW: ${{ steps.risky.outputs.review-count }}
+        run: |
+          echo "$SUMMARY"
+          test "$OUTCOME" = "failure"
+          test "$EXIT" = "1"
+          test "$BLOCK" = "2"
+          test "$REVIEW" = "4"
+          echo "$SUMMARY" | grep -q "FAIL"
+
+      - name: Scan — risky fixture with fail-on none (report only, exit 0)
+        id: report
+        uses: ./
+        with:
+          config-path: .github/action-smoke/risky/.mcp.json
+          fail-on: none
+
+      - name: Assert report-only mode never fails
+        env:
+          EXIT: ${{ steps.report.outputs.exit-code }}
+          SUMMARY: ${{ steps.report.outputs.summary }}
+        run: |
+          echo "$SUMMARY"
+          test "$EXIT" = "0"
+          echo "$SUMMARY" | grep -q "REPORT"
+
+      - name: Scan — JSONC `servers` config with fail-on block (review-only findings pass)
+        id: vscode
+        uses: ./
+        with:
+          config-path: .github/action-smoke/vscode/mcp.json
+          fail-on: block
+
+      - name: Assert review-only findings pass under fail-on block
+        env:
+          EXIT: ${{ steps.vscode.outputs.exit-code }}
+          SUMMARY: ${{ steps.vscode.outputs.summary }}
+          REVIEW: ${{ steps.vscode.outputs.review-count }}
+        run: |
+          echo "$SUMMARY"
+          test "$EXIT" = "0"
+          test "$REVIEW" = "1"
+          echo "$SUMMARY" | grep -q "PASS"
