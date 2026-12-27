@@ -1,0 +1,56 @@
+name: 'airlock — MCP security gate'
+description: 'Deterministic CI gate for MCP configs: flags unguarded servers, unpinned packages, hardcoded secrets and risky commands.'
+author: 'been2531'
+
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  config-path:
+    description: >-
+      MCP config file(s) to audit: a file, a directory, a glob (`**/.mcp.json`), or a
+      newline/comma-separated list. Default (empty): auto-discover known paths in the
+      workspace — .mcp.json, .cursor/mcp.json, .vscode/mcp.json, .windsurf/mcp.json,
+      .gemini/settings.json, mcp.json, claude_desktop_config.json.
+    required: false
+    default: ''
+  fail-on:
+    description: >-
+      Lowest finding severity that fails the job: `block` (hardcoded secrets, dangerous
+      commands), `review` (unguarded server, unpinned package, other risk signals), or
+      `none` (report only — never fails).
+    required: false
+    default: 'review'
+  policy-path:
+    description: >-
+      Optional path to an airlock custom policy JSON (array of {id, pattern, action, reason}).
+      Custom rules run before the built-in policy.
+    required: false
+    default: ''
+
+outputs:
+  exit-code:
+    description: 'Scanner exit code: 0 clean, 1 findings at or above fail-on, 2 usage/config error.'
+    value: ${{ steps.scan.outputs.exit-code }}
+  summary:
+    description: 'One-line audit summary (counts, guard coverage, PASS/FAIL).'
+    value: ${{ steps.scan.outputs.summary }}
+  block-count:
+    description: 'Number of block-severity findings.'
+    value: ${{ steps.scan.outputs.block-count }}
+  review-count:
+    description: 'Number of review-severity findings.'
+    value: ${{ steps.scan.outputs.review-count }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: airlock scan
+      id: scan
+      shell: bash
+      env:
+        INPUT_CONFIG_PATH: ${{ inputs.config-path }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_POLICY_PATH: ${{ inputs.policy-path }}
+      run: node "${{ github.action_path }}/airlock.mjs" scan

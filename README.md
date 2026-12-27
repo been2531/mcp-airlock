@@ -100,6 +100,7 @@ read_text_file  .ssh/id_rsa      → ⛔ airlock: Human approval required (secre
 mcp-airlock demo                            5-second live demo (no server of your own needed)
 mcp-airlock -- <mcp-server-cmd> [args...]   proxy a local (stdio) MCP server
 mcp-airlock http --upstream <url> [--port]  proxy a remote (HTTP) MCP server
+mcp-airlock scan [paths...] [--fail-on block|review|none]   audit MCP server configs (CI gate)
 mcp-airlock policy [--json]                 show the active policy (what gets blocked/held)
 mcp-airlock pending                         list actions waiting for your approval
 mcp-airlock approve <sig>                   approve a held call signature (identical calls then pass)
@@ -137,6 +138,51 @@ mcp-airlock telemetry --window-days 7 --views 30 --conversions 0 \
   out-of-range, or `conversions > views` → exit 1, `UNIT_TELEMETRY_INVALID`, no file written.
 - **Default off**: without `--telemetry-out` the JSON goes to stdout only; existing airlock CLI
   behavior is unchanged. Same input → same `digest` (deterministic, no clock).
+
+## GitHub Action — gate MCP configs in CI
+
+Block unguarded or risky MCP servers before they merge. The action runs `mcp-airlock scan`
+over your repo's MCP configs (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`,
+`.windsurf/mcp.json`, `.gemini/settings.json`, `mcp.json`, `claude_desktop_config.json` — or
+paths you pass) and reuses the same deterministic policy engine as the gateway. No network,
+no LLM, zero dependencies.
+
+```yaml
+name: airlock
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  mcp-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: been2531/mcp-airlock@v0.11.1
+        id: airlock
+        with:
+          fail-on: review        # block | review | none
+          # config-path: .mcp.json   # optional: file, directory, glob, or list
+      - if: always()
+        run: echo "${{ steps.airlock.outputs.summary }}"
+```
+
+What it flags per server (each finding is annotated on the PR and written to the job summary):
+
+| rule | severity | catches |
+| --- | --- | --- |
+| `unguarded-server` | review | server not wrapped by airlock (`mcp-airlock -- …` / `mcp-airlock http --upstream …`) |
+| `unpinned-package` | review | `npx`/`uvx`/`pipx`/`docker run` package or image without an exact version pin |
+| policy rules | block / review | hardcoded secrets, `curl \| sh`, secret-file paths, destructive commands … (the 30+ `policy.mjs` rules) |
+| `plaintext-secret-env` | review | env value that looks like a literal secret instead of `${input:…}` / an env reference |
+| `insecure-transport` | review | remote MCP URL over plaintext `http://` (non-loopback) |
+| `invalid-config` | block | config JSON that cannot be parsed (fail-closed) |
+
+Inputs: `config-path` (default: auto-discover), `fail-on` (`review` default — lowest severity
+that fails the job; `block` or `none` for report-only), `policy-path` (custom airlock policy JSON).
+Outputs: `exit-code` (0 clean, 1 findings at/above `fail-on`, 2 usage/config error), `summary`,
+`block-count`, `review-count`.
+
+Run the same audit locally: `npx mcp-airlock scan` (add `--fail-on block`, `--json`, or paths).
 
 ## Customize the policy
 

@@ -16,6 +16,7 @@
     "http.mjs",
     "tools.mjs",
     "telemetry.mjs",
+    "scan.mjs",
     "examples/mock-mcp-server.mjs",
     "README.md",
     "assets",

