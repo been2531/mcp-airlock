@@ -280,6 +280,17 @@ test('CLI — Action env: INPUT_* inputs, GITHUB_OUTPUT, step summary and annota
     assert.match(s, /## 🛡 airlock — MCP config audit/); assert.match(s, /\*\*FAIL\*\*/); assert.match(s, /\| `\.github\/action-smoke\/risky\/\.mcp\.json` \| `installer` \|/); assert.match(s, /unguarded-server/)
     assert.match(res.stdout, /^::error file=\.github\/action-smoke\/risky\/\.mcp\.json,title=airlock pipe-to-shell \(installer\)::/m)
     assert.match(res.stdout, /^::warning file=\.github\/action-smoke\/risky\/\.mcp\.json,title=airlock unguarded-server \(filesystem\)::/m)
+
+    // report-only(fail-on=none) 는 block 도 warning 주석만 단다
+    writeFileSync(out, '')
+    const report = runCli(['scan'], { env: {
+      GITHUB_ACTIONS: 'true', GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: sum,
+      INPUT_CONFIG_PATH: '.github/action-smoke/risky/.mcp.json', INPUT_FAIL_ON: 'none',
+    } })
+    assert.equal(report.status, 0)
+    assert.match(report.stdout, /^::warning file=.*title=airlock secret-literal \(database\)::/m)
+    assert.doesNotMatch(report.stdout, /^::error /m)
+    assert.match(readFileSync(out, 'utf8'), /^exit-code=0$/m)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

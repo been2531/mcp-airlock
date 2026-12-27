@@ -448,7 +448,8 @@ function writeGithubOutput(result, env) {
 function writeAnnotations(result, env) {
   if (env.GITHUB_ACTIONS !== 'true') return
   for (const f of result.findings) {
-    const level = f.severity === 'block' ? 'error' : 'warning'
+    // report-only(fail-on=none) 에서는 block 도 error 주석을 달지 않는다 — 작업을 실패시키지 않으니까
+    const level = f.severity === 'block' && result.failOn !== 'none' ? 'error' : 'warning'
     const title = escapeProp(`airlock ${f.rule}${f.server ? ` (${f.server})` : ''}`)
     const props = [`file=${escapeProp(f.config)}`, `title=${title}`].join(',')
     console.log(`::${level} ${props}::${escapeData(f.message)}`)
