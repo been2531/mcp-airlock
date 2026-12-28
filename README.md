@@ -94,6 +94,10 @@ read_text_file  notes.txt        → ✅ "hello from a normal file"   (reaches t
 read_text_file  .ssh/id_rsa      → ⛔ airlock: Human approval required (secret-file-access)
 ```
 
+The repo-root [`.mcp.json`](.mcp.json) is the standard `mcpServers` config for airlock's
+standalone MCP server (`npx -y mcp-airlock@0.11.1`), used by MCP directory scanners
+(cursor.directory and other `.mcp.json` readers).
+
 ## Commands
 
 ```
@@ -110,6 +114,29 @@ mcp-airlock verify                          re-check the hash-chain (trust no is
 ```
 
 `block` = hard-forbidden (never approvable). `review` = held until you `approve` its signature.
+
+`scan` and `telemetry` are in the `v1.0.0` tag and the GitHub Action; the npm `0.11.1`
+package predates them — see [Versions](#versions).
+
+## Versions
+
+Two version lines ship from this repo, and they carry different numbers on purpose:
+
+| Surface | Version | Source of truth |
+| --- | --- | --- |
+| GitHub Action / GitHub release | **`v1.0.0`** | git tag `v1.0.0` → commit `34fdb70` (2026-12-27). Use `uses: been2531/mcp-airlock@v1.0.0`. |
+| npm package `mcp-airlock` | **`0.11.1`** | `package.json` (canon), `server.json`, MCP Registry `io.github.been2531/airlock` (latest `0.11.1`). `npx mcp-airlock` resolves to this. |
+
+- **Action users:** pin `@v1.0.0` (or a full commit SHA). The composite action runs the scanner
+  from the tagged repo, so the tag includes `scan` and `action.yml`.
+- **npm users:** `mcp-airlock@0.11.1` (published 2026-12-23) has the gateway and operations —
+  `-- <server>`, `http --upstream`, `demo`, `policy`, `pending`, `approve`, `approvals`,
+  `report`, `verify` — and the standalone `npx -y mcp-airlock` MCP server mode. The `v1.0.0`
+  tag adds `scan`, `telemetry` and `action.yml` on top of that; those are not in the npm
+  `0.11.1` tarball yet. Until the next npm publish, run them from the Action or from a clone
+  (`node airlock.mjs scan`, `node airlock.mjs telemetry ...`).
+- There is no `v0.11.1` git tag. If you copied `uses: been2531/mcp-airlock@v0.11.1` from an
+  earlier README, use `@v1.0.0`.
 
 ## Unit telemetry export (open-core hook)
 
@@ -138,6 +165,8 @@ mcp-airlock telemetry --window-days 7 --views 30 --conversions 0 \
   out-of-range, or `conversions > views` → exit 1, `UNIT_TELEMETRY_INVALID`, no file written.
 - **Default off**: without `--telemetry-out` the JSON goes to stdout only; existing airlock CLI
   behavior is unchanged. Same input → same `digest` (deterministic, no clock).
+- **Availability**: shipped in the `v1.0.0` tag; not yet in the npm `0.11.1` package
+  (see [Versions](#versions)).
 
 ## GitHub Action — gate MCP configs in CI
 
@@ -157,7 +186,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: been2531/mcp-airlock@v0.11.1
+      - uses: been2531/mcp-airlock@v1.0.0
         id: airlock
         with:
           fail-on: review        # block | review | none
@@ -182,7 +211,9 @@ that fails the job; `block` or `none` for report-only), `policy-path` (custom ai
 Outputs: `exit-code` (0 clean, 1 findings at/above `fail-on`, 2 usage/config error), `summary`,
 `block-count`, `review-count`.
 
-Run the same audit locally: `npx mcp-airlock scan` (add `--fail-on block`, `--json`, or paths).
+Run the same audit locally from a clone: `node airlock.mjs scan` (add `--fail-on block`,
+`--json`, or paths) — npm `mcp-airlock@0.11.1` does not include `scan` yet (see
+[Versions](#versions)).
 
 ## Customize the policy
 

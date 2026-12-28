@@ -59,6 +59,15 @@ export function checkRepo(dir, opts = {}) {
     for (const pin of new Set(pins)) if (pin !== canon) problems.push(`README.md 핀 @${pin} != package.json=${canon}`);
   }
 
+  // .mcp.json (repo-root MCP client/directory config) — mcp-airlock@x.y.z 핀
+  const mcp = read('.mcp.json');
+  if (mcp !== null) {
+    const pins = [...mcp.matchAll(/mcp-airlock@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g)].map(m => m[1]);
+    surfaces['.mcp.json:airlock-pins'] = pins;
+    if (!pins.length) warnings.push('.mcp.json에 mcp-airlock@버전 핀 없음');
+    for (const pin of new Set(pins)) if (pin !== canon) problems.push(`.mcp.json 핀 @${pin} != package.json=${canon}`);
+  }
+
   // airlock.mjs serverInfo version
   const main = read('airlock.mjs');
   if (main !== null) {
