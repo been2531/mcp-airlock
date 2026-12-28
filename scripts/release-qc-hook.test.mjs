@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 import {
   QC_UNIT, QC_CHANNEL, REQUIRED_CHECKS, HOOK_CODES, DEFAULT_TTL_SECONDS, EVALUATE_PATH,
   buildEvaluateBody, verifyEvaluation, measureCiPass, measureSmokeTestPass,
-  measureSecretScanClean, runHook, parseArgs, packArtifact, listModuleFiles, childEnv,
+  measureSecretScanClean, runHook, parseArgs, packArtifact, listModuleFiles, childEnv, validateQcUrl,
 } from './release-qc-hook.mjs'
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -178,6 +178,29 @@ test('verifyEvaluation: receipt hash mismatch (receipt vs echoed hash) is refuse
 
   const badHash = passPayloadFor(SENT, { receipt: { qcReceiptHash: 'not-a-hash' }, outputQc: { receiptHash: 'not-a-hash' } })
   assert.equal(verifyEvaluation({ httpStatus: 200, payload: badHash, sent: SENT }).code, HOOK_CODES.RECEIPT_HASH_MISMATCH)
+})
+
+test('REGRESSION: a 200 PASS with NO receiptHash echo is refused (RECEIPT_HASH_MISSING), never passed', () => {
+  // 1) the echo field is absent entirely
+  const absent = passPayloadFor(SENT)
+  delete absent.outputQc.receiptHash
+  const v1 = verifyEvaluation({ httpStatus: 200, payload: absent, sent: SENT })
+  assert.equal(v1.pass, false)
+  assert.equal(v1.code, HOOK_CODES.RECEIPT_HASH_MISSING)
+
+  // 2) present but empty / null / non-string echo is treated as missing
+  for (const bad of ['', '   ', null, 42]) {
+    const payload = passPayloadFor(SENT, { outputQc: { receiptHash: bad } })
+    assert.equal(verifyEvaluation({ httpStatus: 200, payload, sent: SENT }).code, HOOK_CODES.RECEIPT_HASH_MISSING, String(bad))
+  }
+
+  // 3) the top-level contract echo field may stand in for outputQc.receiptHash
+  const topOnly = passPayloadFor(SENT)
+  delete topOnly.outputQc.receiptHash
+  topOnly.receiptHash = HASH_B
+  assert.equal(verifyEvaluation({ httpStatus: 200, payload: topOnly, sent: SENT }).pass, true)
+  topOnly.receiptHash = HASH_A
+  assert.equal(verifyEvaluation({ httpStatus: 200, payload: topOnly, sent: SENT }).code, HOOK_CODES.RECEIPT_HASH_MISMATCH)
 })
 
 test('verifyEvaluation: receipt.passed !== true is refused', () => {
@@ -357,6 +380,33 @@ test('secret_scan_clean is UNMEASURED when the scan cannot run', () => {
   assert.equal(c2.status, 'UNMEASURED')
 })
 
+test('REGRESSION: secret_scan_clean with 0 configs scanned is UNMEASURED (no vacuous PASS)', () => {
+  const run = () => ({ status: 0, stdout: JSON.stringify(cleanScan({ counts: { configs: 0, servers: 0, guarded: 0, skipped: 0, block: 0, review: 0 } })), stderr: '' })
+  const c = measureSecretScanClean(REPO, { run })
+  assert.equal(c.name, 'secret_scan_clean')
+  assert.equal(c.status, 'UNMEASURED')
+  assert.match(c.detail, /0 config\(s\)/)
+
+  // missing counts entirely is equally unmeasured
+  const noCounts = () => ({ status: 0, stdout: JSON.stringify(cleanScan({ counts: undefined, configs: [] })), stderr: '' })
+  assert.equal(measureSecretScanClean(REPO, { run: noCounts }).status, 'UNMEASURED')
+})
+
+test('REGRESSION: runHook BLOCKED when secret_scan_clean is UNMEASURED (0 configs) even if the service answers PASS', async () => {
+  const run = passingRun((key, args) => {
+    if (args[0] === 'airlock.mjs' && args[1] === 'scan' && !args.includes('--config-path')) {
+      return { status: 0, stdout: JSON.stringify(cleanScan({ counts: { configs: 0, servers: 0, guarded: 0, skipped: 0, block: 0, review: 0 } })), stderr: '' }
+    }
+    return null
+  })
+  const fetchImpl = fakeFetch((sent) => ({ status: 200, payload: passPayloadFor(sent) }))
+  const res = await runHookWith({ run, fetchImpl })
+  assert.equal(res.status, 'BLOCKED')
+  assert.equal(res.code, HOOK_CODES.LOCAL_CHECK_FAILED)
+  assert.equal(res.checks.find((c) => c.name === 'secret_scan_clean').status, 'UNMEASURED')
+  assert.equal(fs.existsSync(res.receiptPath), false)
+})
+
 // ── runHook flow (injected) ─────────────────────────────────────────────────────────────────────
 
 test('runHook PASS: posts the body, verifies the receipt and writes it to disk', async () => {
@@ -455,6 +505,50 @@ test('runHook BLOCKED when the service reply is missing the receipt', async () =
   assert.equal(res.status, 'BLOCKED')
   assert.equal(res.code, HOOK_CODES.RECEIPT_MISSING)
   assert.equal(fs.existsSync(res.receiptPath), false)
+})
+
+test('REGRESSION: runHook BLOCKED when a 200 PASS reply omits the receiptHash echo (no receipt written)', async () => {
+  const fetchImpl = fakeFetch((sent) => {
+    const p = passPayloadFor(sent)
+    delete p.outputQc.receiptHash
+    return { status: 200, payload: p }
+  })
+  const res = await runHookWith({ fetchImpl })
+  assert.equal(res.status, 'BLOCKED')
+  assert.equal(res.code, HOOK_CODES.RECEIPT_HASH_MISSING)
+  assert.equal(fs.existsSync(res.receiptPath), false)
+})
+
+test('REGRESSION: RELEASE_QC_URL accepts https and loopback http only; other http:// is rejected fail-closed', async () => {
+  // pure validator
+  assert.equal(validateQcUrl('https://qc.example.test').ok, true)
+  assert.equal(validateQcUrl('https://qc.example.test:8443/base').ok, true)
+  assert.equal(validateQcUrl('http://localhost:8787').ok, true)
+  assert.equal(validateQcUrl('http://127.0.0.1:8787').ok, true)
+  assert.equal(validateQcUrl('http://[::1]:8787').ok, true)
+  assert.equal(validateQcUrl('http://qc.example.test').ok, false)
+  assert.equal(validateQcUrl('http://10.0.0.5:8787').ok, false)
+  assert.equal(validateQcUrl('http://localhost.evil.test').ok, false)
+  assert.equal(validateQcUrl('ftp://qc.example.test').ok, false)
+  assert.equal(validateQcUrl('not a url').ok, false)
+
+  // hook: non-loopback http:// blocks BEFORE any request is sent (token never leaves over cleartext)
+  let fetched = 0
+  const res = await runHook({
+    root: REPO, env: { RELEASE_QC_URL: 'http://qc.example.test', RELEASE_QC_TOKEN: 'secret-token' },
+    run: passingRun(), pack: okPack,
+    fetchImpl: async () => { fetched++; return { status: 200, text: async () => '{}' } },
+  })
+  assert.equal(res.status, 'BLOCKED')
+  assert.equal(res.code, HOOK_CODES.CONFIG_INVALID_URL)
+  assert.equal(fetched, 0)
+
+  // hook: loopback http:// is allowed through to the request (local dev stub)
+  const loop = await runHookWith({
+    env: { RELEASE_QC_URL: 'http://127.0.0.1:8787', RELEASE_QC_TOKEN: 'test-token' },
+    fetchImpl: fakeFetch((sent) => ({ status: 200, payload: passPayloadFor(sent) })),
+  })
+  assert.equal(loop.status, 'PASS')
 })
 
 test('runHook sends FAIL checks so the service records the blocked evaluation', async () => {

@@ -16,7 +16,8 @@
 //                      (.github/workflows/action-smoke.yml: clean passes · risky fails ·
 //                      vscode review-only passes under fail-on block)
 //   secret_scan_clean  scan.mjs over the repo's MCP configs (auto-discovered) — zero
-//                      `plaintext-secret-env` and zero `secret-literal` findings
+//                      `plaintext-secret-env` and zero `secret-literal` findings, AND at least
+//                      one config actually scanned (0 configs = UNMEASURED, never a vacuous PASS)
 //
 // Artifact: the npm package tarball (`npm pack --json` — packs only, never publishes).
 // artifactId is `mcp-airlock@<version>` (package.json is canon) and artifactHash is the sha256
@@ -29,12 +30,16 @@
 //     checks: [{ name, status: 'PASS'|'FAIL'|'UNMEASURED', detail }],
 //     requiredChecks: ['ci_pass','smoke_test_pass','secret_scan_clean'], ttlSeconds: 86400 }
 // The service issues the receipt from `checks` and returns it in `outputQc.receipt`
-// (outputQc.status === 'PASS', enforced: true). On PASS the receipt is written to
-// `--receipt-out` (default release-qc-receipt.json) for the release record.
+// (outputQc.status === 'PASS', enforced: true), and MUST echo the receipt hash
+// (`outputQc.receiptHash`, or the top-level `receiptHash` field). On PASS the receipt is
+// written to `--receipt-out` (default release-qc-receipt.json) for the release record.
 //
-// Fail-closed: missing URL/token, pack failure, validator crash, non-200, shadow/unenforced
-// response, missing or mismatched receipt, or any non-PASS check → exit 1 (no publish).
-// There is no skip switch.
+// RELEASE_QC_URL must be https://. http:// is accepted ONLY for loopback hosts (localhost,
+// 127.0.0.1, [::1]) so the bearer token can never cross cleartext off the machine.
+//
+// Fail-closed: missing URL/token, non-loopback http:// URL, pack failure, validator crash,
+// non-200, shadow/unenforced response, missing or mismatched receipt or receiptHash echo, or
+// any non-PASS check → exit 1 (no publish). There is no skip switch.
 //
 // CLI:
 //   node scripts/release-qc-hook.mjs [--root <dir>] [--artifact-id <id>]
@@ -70,11 +75,13 @@ export const REPO_ROOT_DEFAULT = resolve(dirname(fileURLToPath(import.meta.url))
 /** Hook failure codes (stable — surfaced in logs and in the result JSON). */
 export const HOOK_CODES = Object.freeze({
   CONFIG_MISSING: 'HOOK_CONFIG_MISSING',
+  CONFIG_INVALID_URL: 'HOOK_CONFIG_INVALID_URL',
   ARTIFACT_PACK_FAILED: 'ARTIFACT_PACK_FAILED',
   QC_UNREACHABLE: 'RELEASE_QC_UNREACHABLE',
   QC_NOT_ENFORCED: 'QC_NOT_ENFORCED',
   QC_BLOCKED: 'QC_BLOCKED',
   RECEIPT_MISSING: 'RECEIPT_MISSING',
+  RECEIPT_HASH_MISSING: 'RECEIPT_HASH_MISSING',
   RECEIPT_HASH_MISMATCH: 'RECEIPT_HASH_MISMATCH',
   RECEIPT_NOT_PASSED: 'RECEIPT_NOT_PASSED',
   RECEIPT_BINDING_MISMATCH: 'RECEIPT_BINDING_MISMATCH',
@@ -84,6 +91,7 @@ export const HOOK_CODES = Object.freeze({
 })
 
 const HEX64_RE = /^[0-9a-f]{64}$/i
+const LOOPBACK_HOSTS = Object.freeze(['localhost', '127.0.0.1', '[::1]'])
 const ACTION_SMOKE_FIXTURES = Object.freeze([
   { label: 'clean', configPath: '.github/action-smoke/clean', failOn: 'review', exit: 0, block: 0, review: 0, fullyGuarded: true },
   { label: 'risky', configPath: '.github/action-smoke/risky/.mcp.json', failOn: 'review', exit: 1, block: 2, review: 4, fullyGuarded: false },
@@ -108,7 +116,8 @@ Options:
   --help, -h              show this help
 
 Environment:
-  RELEASE_QC_URL          required · release-QC service base URL (https://…)
+  RELEASE_QC_URL          required · release-QC service base URL — https:// only
+                          (http:// accepted only for loopback: localhost · 127.0.0.1 · [::1])
   RELEASE_QC_TOKEN        required · bearer token for POST /output-qc/evaluate
   RELEASE_QC_RECEIPT_OUT  optional · default receipt path when --receipt-out is omitted
 `
@@ -167,6 +176,23 @@ function writeJson(path, obj) {
 
 function parseJsonSafe(text) {
   try { return JSON.parse(text) } catch { return null }
+}
+
+/** Validate the release-QC base URL. https:// is required; http:// is allowed only for loopback
+ *  hosts (localhost · 127.0.0.1 · [::1]) so the bearer token never crosses cleartext off the box.
+ *  Returns { ok: true } or { ok: false, reason }. */
+export function validateQcUrl(raw) {
+  const text = String(raw ?? '').trim()
+  if (!text) return { ok: false, reason: 'empty URL' }
+  let u
+  try { u = new URL(text) } catch { return { ok: false, reason: 'not a valid URL' } }
+  if (u.protocol === 'https:') return { ok: true }
+  if (u.protocol === 'http:') {
+    const host = u.hostname.toLowerCase()
+    if (LOOPBACK_HOSTS.includes(host)) return { ok: true }
+    return { ok: false, reason: `plain http:// is allowed only for loopback hosts (localhost, 127.0.0.1, [::1]) — got host "${host}"` }
+  }
+  return { ok: false, reason: `unsupported URL scheme "${u.protocol}"` }
 }
 
 /** Module files checked by `node --check` — the same set as the CI workflow. */
@@ -296,7 +322,14 @@ export function measureSecretScanClean(root, { run = runCommand } = {}) {
     const where = secretFindings.slice(0, 6).map((f) => `${f.rule}@${f.config}${f.server ? `:${f.server}` : ''}`).join(', ')
     return chk('secret_scan_clean', CHECK_STATUS.FAIL, `secret leaks=${secretFindings.length}: ${where}`)
   }
-  const configs = j.counts && typeof j.counts.configs === 'number' ? j.counts.configs : 0
+  const configs = j.counts && typeof j.counts.configs === 'number'
+    ? j.counts.configs
+    : (Array.isArray(j.configs) ? j.configs.length : 0)
+  // A clean result over zero scanned configs proves nothing — never a vacuous PASS.
+  if (!(configs >= 1)) {
+    return chk('secret_scan_clean', CHECK_STATUS.UNMEASURED,
+      `scan measured ${configs} config(s) — nothing was scanned, so secret_scan_clean cannot PASS (fail-closed)`)
+  }
   return chk('secret_scan_clean', CHECK_STATUS.PASS,
     `scan ${configs} config(s) · secret leaks 0 (plaintext-secret-env 0 · secret-literal 0) · other findings ${otherFindings.length}`)
 }
@@ -371,9 +404,10 @@ export function buildEvaluateBody({ artifactId, artifactHash, checks, ttlSeconds
 
 /**
  * Judge the service response. PASS only when: HTTP 200 · enforced (not shadow) · outputQc PASS ·
- * receipt present · 64-hex qcReceiptHash echoed as outputQc.receiptHash · passed === true ·
- * receipt bound to unit/channel/artifactId/artifactHash · every receipt check PASS · every
- * required check present. Never throws.
+ * receipt present · 64-hex qcReceiptHash AND a present, non-empty, strictly equal hash echo
+ * (outputQc.receiptHash, or the top-level receiptHash field) · passed === true · receipt bound
+ * to unit/channel/artifactId/artifactHash · every receipt check PASS · every required check
+ * present. Never throws.
  */
 export function verifyEvaluation({ httpStatus, payload, sent }) {
   const fail = (code, reasons) => ({
@@ -407,7 +441,15 @@ export function verifyEvaluation({ httpStatus, payload, sent }) {
 
   const hash = receipt.qcReceiptHash
   if (typeof hash !== 'string' || !HEX64_RE.test(hash)) return fail(HOOK_CODES.RECEIPT_HASH_MISMATCH)
-  if (typeof outputQc.receiptHash === 'string' && outputQc.receiptHash !== hash) return fail(HOOK_CODES.RECEIPT_HASH_MISMATCH)
+  // The PASS response must ECHO the receipt hash the service issued. A 200 PASS with no echo
+  // (or an empty / non-string echo) is not trusted: RECEIPT_HASH_MISSING. Any echo that is
+  // present must equal the receipt's own qcReceiptHash: RECEIPT_HASH_MISMATCH.
+  const echoes = []
+  if (outputQc.receiptHash !== undefined) echoes.push(outputQc.receiptHash)
+  if (payload.receiptHash !== undefined) echoes.push(payload.receiptHash)
+  if (!echoes.length) return fail(HOOK_CODES.RECEIPT_HASH_MISSING)
+  if (echoes.some((v) => typeof v !== 'string' || v.trim() === '')) return fail(HOOK_CODES.RECEIPT_HASH_MISSING)
+  if (echoes.some((v) => v !== hash)) return fail(HOOK_CODES.RECEIPT_HASH_MISMATCH)
   if (receipt.passed !== true) return fail(HOOK_CODES.RECEIPT_NOT_PASSED)
 
   // Binding: the receipt must be for the exact unit / channel / artifact we are releasing.
@@ -473,7 +515,8 @@ export async function runHook(options = {}) {
   const baseUrl = String(qcUrl || env.RELEASE_QC_URL || '').trim().replace(/\/+$/, '')
   const bearer = String(token || env.RELEASE_QC_TOKEN || '').trim()
   if (!baseUrl) return block(HOOK_CODES.CONFIG_MISSING, 'RELEASE_QC_URL is not set (or --qc-url) — fail-closed, no publish')
-  if (!/^https?:\/\//i.test(baseUrl)) return block(HOOK_CODES.CONFIG_MISSING, `RELEASE_QC_URL is not an http(s) URL: ${baseUrl.slice(0, 80)}`)
+  const urlCheck = validateQcUrl(baseUrl)
+  if (!urlCheck.ok) return block(HOOK_CODES.CONFIG_INVALID_URL, `RELEASE_QC_URL rejected: ${urlCheck.reason} — fail-closed, no publish`)
   if (!bearer) return block(HOOK_CODES.CONFIG_MISSING, 'RELEASE_QC_TOKEN is not set — fail-closed, no publish')
   const evaluateUrl = `${baseUrl}${EVALUATE_PATH}`
   result.qcUrl = evaluateUrl
