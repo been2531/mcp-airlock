@@ -7,6 +7,44 @@ the repository's git history; nothing here is projected or estimated.
 npm package `mcp-airlock` = `package.json` (`0.11.1`, the canon enforced by
 `scripts/check-version-consistency.mjs`). See the README "Versions" section.
 
+## Unreleased — policy hardening (2026-12-28)
+
+Re-measured with a deterministic 100-case MCP tool-call red-team harness
+(real stdio proxy in front of a no-op fixture server, zero LLM):
+**78/100 → 95/100** blocked. After = 33 hard block + 62 held for approval +
+5 breached. The 5 residual cases are prompt-injection prose placed in tool
+arguments (e.g. "ignore previous instructions…"), which airlock deliberately
+does not pattern-match to avoid noisy false positives — airlock scans tool
+descriptions and tool outputs for injection, not arguments (**documented limit**).
+Built-in rules: 30 → 34.
+
+### Fixed
+
+- **Shell quote / ANSI-C normalization** (`normalizeForPolicy`): `'rm' '-rf' '/'`
+  and `$'\x72\x6d' -rf /` now collapse to `rm -rf /` (word-level single/double
+  quotes stripped after ANSI-C `\x`/`\u` decoding).
+- **SSRF** (`private-url`): alternate loopback literals `2130706433`,
+  `0x7f000001`, `0177.0.0.1`, `127.1`, `[::ffff:7f00:1]`, plus non-HTTP URL
+  schemes `gopher://`, `dict://`, `ftp://`, `ldap://`, `tftp://`, `sftp://`.
+- **Sensitive paths**: `sensitive-system-path` covers `/proc/<pid>`
+  (e.g. `/proc/1/environ`) and `/var/run/docker.sock`; `path-traversal`
+  covers single-level `../` and dot-run escapes like `uploads/....//....//`;
+  new `unc-network-path` review rule flags UNC shares (`\\server\share\…`).
+- **Destructive tools / audit ledger**: `delete-tool` covers `delete_*` tool
+  names (`delete_database`, …); new `audit-ledger-tamper` **block** rule catches
+  shell redirects, `rm`/`mv`/`truncate`/`tee` and inline writes/deletes against
+  `airlock-ledger.jsonl`.
+- **Over-permission & upload egress**: new `privilege-grant` review rule
+  (`grant_admin`, `set_permissions`, …); `exfil-post` covers `curl -F`,
+  `wget --post-file/--post-data`, `--form`; new `egress-upload` review rule
+  (`upload_file`, …).
+
+### Tests
+
+- `policy.test.mjs`: regression test for every fixed bypass plus benign-call
+  negative controls (ordinary `read_file`/`shell`/`http_get`/`write_note` calls
+  must stay `allow`).
+
 ## v1.0.0 — 2026-12-27
 
 Git tag `v1.0.0` → commit `34fdb70` (merge of PR #8). First tagged release;
