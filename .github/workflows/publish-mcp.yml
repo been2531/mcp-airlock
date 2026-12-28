@@ -18,6 +18,16 @@ jobs:
         run: |
           npm_latest="$(npm view mcp-airlock version)"
           node scripts/check-version-consistency.mjs . --require-server-json --require-published --npm-latest "$npm_latest"
+      # Release quality gate — runs the repo's own validators (version consistency, syntax,
+      # node --test, proxy smoke + action-smoke fixtures, secret scan), then asks the release-QC
+      # service to judge them against the mcp-airlock quality spec (unit mcp-airlock · channel
+      # npm_registry). Exit 0 only with an enforced PASS receipt; anything else exits 1 and the
+      # publish steps below never run. Requires repo secrets RELEASE_QC_URL and RELEASE_QC_TOKEN.
+      - name: Release quality gate (block publish unless ci_pass · smoke_test_pass · secret_scan_clean all PASS)
+        env:
+          RELEASE_QC_URL: ${{ secrets.RELEASE_QC_URL }}
+          RELEASE_QC_TOKEN: ${{ secrets.RELEASE_QC_TOKEN }}
+        run: node scripts/release-qc-hook.mjs
       - name: Set registry version
         run: |
           version="$(node -p "require('./package.json').version")"
