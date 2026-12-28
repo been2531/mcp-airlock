@@ -1,5 +1,5 @@
 // ─── airlock/telemetry — 유닛 텔레메트리 표준 JSON 내보내기 훅 (오픈코어) ────────────────────
-// 오픈코어 원칙: 이 모듈은 비공개 Foundry 코어를 import 하지 않고, 네트워크도 쓰지 않는다.
+// 오픈코어 원칙: 이 모듈은 비공개 제어 평면(private control plane) 코어를 import 하지 않고, 네트워크도 쓰지 않는다.
 // `scripts/unit-end-adapter.mjs --unit mcp-airlock --telemetry <file>` 가 그대로 읽는 표준
 // 텔레메트리 JSON 을 만든다 — 계약은 여섯 측정치(windowDays·views·conversions·revenueUsd·
 // costUsd·daysSinceLaunch)와 unitId 뿐이다(코어 `unit-telemetry-adapter` 의

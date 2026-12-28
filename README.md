@@ -115,7 +115,7 @@ mcp-airlock verify                          re-check the hash-chain (trust no is
 
 `block` = hard-forbidden (never approvable). `review` = held until you `approve` its signature.
 
-`scan` and `telemetry` are in the `v1.0.0` tag and the GitHub Action; the npm `0.11.1`
+`scan` and `telemetry` are in the `v1.0.0` tag; the GitHub Action runs `scan`. The npm `0.11.1`
 package predates them — see [Versions](#versions).
 
 ## Versions
@@ -140,10 +140,10 @@ Two version lines ship from this repo, and they carry different numbers on purpo
 
 ## Unit telemetry export (open-core hook)
 
-`mcp-airlock telemetry` writes the standard unit-telemetry JSON that a Foundry core's
+`mcp-airlock telemetry` writes the standard unit-telemetry JSON that a private control plane's
 `scripts/unit-end-adapter.mjs --unit mcp-airlock --telemetry <file>` reads directly.
-The public package imports no Foundry code and touches no network — the shape is a plain
-contract (the same six readings and bounds as the core's `unit-telemetry-adapter`).
+The public package imports no private control-plane code and touches no network — the shape is
+a plain contract (the same six readings and bounds as the core's `unit-telemetry-adapter`).
 
 ```
 mcp-airlock telemetry --window-days 7 --views 30 --conversions 0 \

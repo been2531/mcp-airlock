@@ -22,7 +22,7 @@ import { canonicalJson } from './ledger.mjs'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const AIRLOCK = join(HERE, 'airlock.mjs')
 
-// Foundry unit-end-adapter 의 mcp-airlock 픽스처와 같은 측정치(판정 HOLD_DATA — daysSinceLaunch 3 < minDays 7).
+// 비공개 제어 평면 unit-end-adapter 의 mcp-airlock 픽스처와 같은 측정치(판정 HOLD_DATA — daysSinceLaunch 3 < minDays 7).
 const GOOD = Object.freeze({
   unitId: 'airlock', windowDays: 7, views: 30, conversions: 0,
   revenueUsd: 0, costUsd: 0, daysSinceLaunch: 3,
@@ -159,7 +159,7 @@ test('exportUnitTelemetry — deterministic digest over the canonical record', (
   assert.notEqual(a.digest, changed.digest, 'a changed measurement changes the digest')
 })
 
-// ── open-core 경계: Foundry import 0 · 네트워크 0 ──────────────────────────────────────────────
+// ── open-core 경계: 비공개 코어 import 0 · 네트워크 0 ──────────────────────────────────────────
 
 test('telemetry.mjs is open-core: only in-package and node builtin imports, no network', () => {
   const NETWORK = new Set(['node:http', 'node:https', 'node:http2', 'node:net', 'node:tls', 'node:dgram', 'node:dns'])
@@ -170,7 +170,6 @@ test('telemetry.mjs is open-core: only in-package and node builtin imports, no n
     const src = readFileSync(file, 'utf8')
     const specs = [...src.matchAll(/(?:^|\n)\s*import\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g)].map((m) => m[1])
     for (const spec of specs) {
-      assert.equal(/foundry/i.test(spec), false, `no Foundry import: ${spec}`)
       assert.equal(NETWORK.has(spec), false, `no network import: ${spec}`)
       if (spec.startsWith('node:')) continue
       assert.ok(spec.startsWith('./') || spec.startsWith('../'), `only local package imports: ${spec}`)
