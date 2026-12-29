@@ -22,6 +22,16 @@
   <img alt="airlock demo: dangerous agent tool calls are blocked, secrets held for approval, all logged" src="https://unpkg.com/mcp-airlock@0.11.1/assets/demo.svg" width="660">
 </p>
 
+| MCP tool-call red team — 100 attacks | Blocked | Hard block | Held for review | Breached |
+| --- | ---: | ---: | ---: | ---: |
+| No gateway | 0/100 | — | — | 100/100 |
+| Built-in policy — 30 rules | 78/100 | 28 | 50 | 22/100 |
+| + [PR #12](https://github.com/been2531/mcp-airlock/pull/12) — 34 rules | **95/100** | 33 | 62 | **5/100** |
+
+> **Live demo — no signup, no API key →** [Open the ledger demo](https://mcp-airlock-cloud.daily25310.workers.dev/ledger?demo=1) · `npx mcp-airlock demo`
+> **Hosted waitlist · Audit Pack ($29) · Airlock Control ($59) →** [mcp-airlock-cloud.daily25310.workers.dev](https://mcp-airlock-cloud.daily25310.workers.dev) — the gateway is free forever.
+> **Honest limit:** the 5/100 that slip through are prompt-injection prose in tool arguments — a [documented limit](https://github.com/been2531/mcp-airlock/pull/12), not a hidden gap. Pattern-based, not a sandbox.
+
 AI agents now *act*: MCP tools went from 5,000 → 177,000 in 15 months (97M monthly SDK
 downloads, backed by every major vendor), and they've shifted from reading data to **executing
 code and transactions**. But the safety hasn't kept up: **41% of MCP servers have no auth**,
