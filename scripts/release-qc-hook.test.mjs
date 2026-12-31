@@ -563,8 +563,9 @@ test('runHook sends FAIL checks so the service records the blocked evaluation', 
 
 test('packArtifact: real npm pack hashes the tgz bytes', () => {
   const p = packArtifact(REPO)
+  const pkg = JSON.parse(fs.readFileSync(join(REPO, 'package.json'), 'utf8'))
   assert.equal(p.ok, true, p.error)
-  assert.equal(p.artifactId, 'mcp-airlock@0.11.1')
+  assert.equal(p.artifactId, `mcp-airlock@${pkg.version}`)
   assert.match(p.artifactHash, /^[0-9a-f]{64}$/)
   assert.ok(p.size > 1000)
 })
