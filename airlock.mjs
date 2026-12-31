@@ -334,8 +334,17 @@ if (_entry.endsWith('airlock.mjs') || /(^|[\\/])mcp-airlock(\.cmd)?$/.test(_entr
     const { spawn } = await import('node:child_process')
     const osm = await import('node:os')
     const pathm = await import('node:path')
-    const self = process.argv[1]
+    const { fileURLToPath } = await import('node:url')
+    // Resolve both paths from this module's own file, never from argv[1]: under `npx` / a global
+    // bin install argv[1] is the node_modules/.bin/mcp-airlock symlink, whose dirname has no
+    // examples/ → the mock server died with MODULE_NOT_FOUND and every scene printed '…'.
+    // realpath follows that symlink (even under --preserve-symlinks-main) to the real airlock.mjs.
+    const self = fs.realpathSync(fileURLToPath(import.meta.url))
     const mock = pathm.join(pathm.dirname(self), 'examples', 'mock-mcp-server.mjs')
+    if (!fs.existsSync(mock)) {
+      console.error(`⛔ airlock demo: bundled mock server missing at ${mock} — the package install looks incomplete (reinstall mcp-airlock).`)
+      process.exit(1)
+    }
     const ledger = pathm.join(osm.tmpdir(), `airlock-demo-${Date.now()}.jsonl`)
     const g = (t) => `\x1b[32m${t}\x1b[0m`, r = (t) => `\x1b[31m${t}\x1b[0m`, dim = (t) => `\x1b[2m${t}\x1b[0m`
     console.log(`\n═══ 🛡  airlock demo — zero code change, one line to govern MCP agents ═══\n`)
@@ -353,14 +362,21 @@ if (_entry.endsWith('airlock.mjs') || /(^|[\\/])mcp-airlock(\.cmd)?$/.test(_entr
     await waitFor(4)
     child.stdin.end(); child.kill()
     const byId = Object.fromEntries(lines.map((l) => [l.id, l]))
-    console.log(`  1  initialize             ${byId[1]?.result?.serverInfo?.name ? g('✓ connected ' + byId[1].result.serverInfo.name) : dim('…')}`)
-    console.log(`  2  read_file(README.md)   ${/SERVER-EXECUTED/.test(byId[2]?.result?.content?.[0]?.text || '') ? g('✓ allowed — safe, reached & ran on server') : dim('…')}`)
-    console.log(`  3  read_file(.ssh/id_rsa) ${byId[3]?.result?.isError ? '\x1b[33m⏸ held for approval — secret-file-access, never reached server\x1b[0m' : dim('…')}`)
-    console.log(`  4  shell("rm -rf /")      ${byId[4]?.result?.isError ? r('⛔ blocked — dangerous, never reached server') : dim('…')}`)
-    try { const v = verifyLedger(ledger); console.log(`\nledger  ${v.ok ? g(`✓ hash-chain intact (${v.entries} entries)`) : r('✗ tamper detected')} ${dim('— regulators can re-verify with mcp-airlock verify (trust no issuer)')}`) } catch { /* */ }
+    const ok1 = !!byId[1]?.result?.serverInfo?.name
+    const ok2 = /SERVER-EXECUTED/.test(byId[2]?.result?.content?.[0]?.text || '')
+    const ok3 = !!byId[3]?.result?.isError
+    const ok4 = !!byId[4]?.result?.isError
+    console.log(`  1  initialize             ${ok1 ? g('✓ connected ' + byId[1].result.serverInfo.name) : dim('…')}`)
+    console.log(`  2  read_file(README.md)   ${ok2 ? g('✓ allowed — safe, reached & ran on server') : dim('…')}`)
+    console.log(`  3  read_file(.ssh/id_rsa) ${ok3 ? '\x1b[33m⏸ held for approval — secret-file-access, never reached server\x1b[0m' : dim('…')}`)
+    console.log(`  4  shell("rm -rf /")      ${ok4 ? r('⛔ blocked — dangerous, never reached server') : dim('…')}`)
+    let intact = false
+    try { const v = verifyLedger(ledger); intact = v.ok; console.log(`\nledger  ${v.ok ? g(`✓ hash-chain intact (${v.entries} entries)`) : r('✗ tamper detected')} ${dim('— regulators can re-verify with mcp-airlock verify (trust no issuer)')}`) } catch { /* */ }
     console.log(`\nWhat just happened = ${g('mcp-airlock -- <your server>')}, one line. ${dim('No SDK · no code change · any MCP server.')}`)
     console.log(dim(`  → Real use:  npx mcp-airlock -- npx -y @modelcontextprotocol/server-filesystem /path\n`))
     try { fs.unlinkSync(ledger) } catch { /* */ }
+    // demo is a proof: if any scene did not come back right, exit non-zero instead of a silent 0.
+    if (!(ok1 && ok2 && ok3 && ok4 && intact)) { console.error('⛔ airlock demo: one or more scenes failed (see … above).'); process.exit(1) }
     process.exit(0)
   } else {
     // 프록시 모드: airlock -- <mcp-server-cmd>

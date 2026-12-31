@@ -58,3 +58,15 @@ try {
 } finally {
   proc.kill();
 }
+// npx/global-bin 경유 `mcp-airlock demo` 회귀 게이트 — node_modules/.bin 심링크 레이아웃에서
+// mock 경로를 찾지 못해 장면 1·2가 '…' 로 남던 버그(argv[1] 기준 경로)를 CI에서 직접 막는다.
+// (ci.yml 은 npm test 전체를 돌리지 않으므로 데모 회귀는 이 스모크에서 돌린다.)
+{
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const { dirname, join } = await import('node:path');
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  const r = spawnSync(process.execPath, ['--test', join(root, 'demo.test.mjs')], { cwd: root, stdio: 'inherit' });
+  if (r.status !== 0) throw new Error(`demo.test.mjs failed (exit ${r.status})`);
+  console.log('ci-smoke OK demo through node_modules/.bin symlink');
+}
