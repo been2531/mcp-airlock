@@ -1,0 +1,123 @@
+# npm 자동 배포 — npm Trusted Publishing (GitHub OIDC).
+# 시크릿·NODE_AUTH_TOKEN·장기 토큰·수동 2FA 없음.
+# 전제(1회, npmjs.com): mcp-airlock > Settings > Trusted publishing >
+#   GitHub Actions · User: been2531 · Repository: mcp-airlock · Workflow filename: publish-npm.yml
+# 트리거:
+#   - workflow_dispatch: 수동 실행
+#   - push(main, package.json 변경): package.json version > npm latest 일 때만 게시, 이미 있으면 no-op(exit 0)
+# Trusted Publishing 요건: Node >= 22.14.0 + npm CLI >= 11.5.1 (Node 22 기본 npm 10 → 아래에서 올림)
+# 참고: npm docs — https://docs.npmjs.com/trusted-publishers/
+name: Publish to npm (Trusted Publishing · OIDC)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-npm-main
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # OIDC 토큰 발급에 필수(npm Trusted Publishing)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Upgrade npm CLI (Trusted Publishing needs npm >= 11.5.1)
+        run: |
+          set -euo pipefail
+          npm install -g npm@^11.5.1
+          node --version
+          npm --version
+
+      - name: Version gate (publish only if package.json version > npm latest)
+        id: gate
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { pathToFileURL } from 'node:url';
+          const { cmpSemver } = await import(pathToFileURL(`${process.cwd()}/scripts/check-version-consistency.mjs`).href);
+
+          const repo = JSON.parse(readFileSync('package.json', 'utf8')).version;
+          let versions = [];
+          let latest = '';
+          try {
+            const out = execFileSync('npm', ['view', 'mcp-airlock', 'versions', 'dist-tags', '--json'], { encoding: 'utf8' }).trim();
+            const info = JSON.parse(out);
+            const v = info.versions;
+            versions = Array.isArray(v) ? v : (v ? [v] : []);
+            latest = info['dist-tags']?.latest ?? '';
+          } catch (err) {
+            console.log('::warning::npm view mcp-airlock failed; treating package as unpublished — ' + String(err.message).split('\n')[0]);
+          }
+
+          let shouldPublish = false;
+          let reason;
+          if (versions.includes(repo)) {
+            reason = `mcp-airlock@${repo} is already published on npm — no-op`;
+          } else if (!latest) {
+            shouldPublish = true;
+            reason = `mcp-airlock@${repo} is not on npm yet — first publish`;
+          } else if (cmpSemver(repo, latest) > 0) {
+            shouldPublish = true;
+            reason = `package.json ${repo} > npm latest ${latest} — publish`;
+          } else {
+            reason = `package.json ${repo} <= npm latest ${latest} and not published — skip (bump package.json version to publish)`;
+          }
+
+          console.log(reason);
+          appendFileSync(process.env.GITHUB_OUTPUT, [
+            `should_publish=${shouldPublish}`,
+            `repo_version=${repo}`,
+            `npm_latest=${latest || 'none'}`,
+            `reason=${reason}`,
+            '',
+          ].join('\n'));
+          NODE
+
+      - name: No-op notice (version already on npm or behind)
+        if: steps.gate.outputs.should_publish != 'true'
+        run: echo "::notice::${{ steps.gate.outputs.reason }}"
+
+      - name: Install (npm ci with lockfile, else npm install --ignore-scripts)
+        if: steps.gate.outputs.should_publish == 'true'
+        run: |
+          set -euo pipefail
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --ignore-scripts --no-audit --no-fund
+          fi
+
+      - name: Version consistency (package.json is canon; fail on drift or npm regression)
+        if: steps.gate.outputs.should_publish == 'true'
+        run: |
+          set -euo pipefail
+          npm_latest="$(npm view mcp-airlock version)"
+          node scripts/check-version-consistency.mjs . --require-server-json --npm-latest "$npm_latest"
+
+      - name: Test
+        if: steps.gate.outputs.should_publish == 'true'
+        run: npm test
+
+      - name: Publish to npm (OIDC trusted publishing · provenance)
+        if: steps.gate.outputs.should_publish == 'true'
+        run: npm publish --provenance --access public
