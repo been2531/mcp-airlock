@@ -55,7 +55,7 @@ test('DRIFT: DEFAULT_POLICY is exactly 34 rules and repo-audit reuses the engine
   }
   assert.equal(Object.keys(FIXES).length, 40)
   assert.ok(DEFAULT_FIX.length > 0)
-  assert.equal(ENGINE_VERSION, '0.12.0')
+  assert.equal(ENGINE_VERSION, '0.12.1')
   // repo-audit must import the repo's own engine modules (no copied policy/scan files)
   assert.equal(readFileSync(CLI, 'utf8').includes("from './policy.mjs'"), true)
   assert.equal(readFileSync(CLI, 'utf8').includes("from './scan.mjs'"), true)

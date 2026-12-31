@@ -4,8 +4,12 @@ All notable changes to `mcp-airlock` (`been2531/mcp-airlock`). Entries come from
 the repository's git history; nothing here is projected or estimated.
 
 **Version lines.** GitHub Action / GitHub release = git tag `vX.Y.Z` (`v1.0.0`).
-npm package `mcp-airlock` = `package.json` (`0.12.0`, the canon enforced by
+npm package `mcp-airlock` = `package.json` (`0.12.1`, the canon enforced by
 `scripts/check-version-consistency.mjs`). See the README "Versions" section.
+
+## 0.12.1 — 2027-01-01 (npm)
+
+Fix `demo` under the npm `.bin` symlink: resolve the bundled mock server from `import.meta.url` instead of `process.argv[1]`, fail closed (non-zero exit) when the mock is missing or any of the 4 demo scenes / ledger check does not complete, and run `demo.test.mjs` in CI smoke.
 
 ## 0.12.0 — 2026-12-31 (npm)
 
