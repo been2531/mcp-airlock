@@ -25,8 +25,8 @@ import { DEFAULT_POLICY, normalizeForPolicy } from './policy.mjs'
 import { scanConfigText } from './scan.mjs'
 
 export const SCHEMA = 'mcp-airlock/repo-audit/v1'
-export const ENGINE_VERSION = '0.12.0'
-export const RULES_TOTAL = DEFAULT_POLICY.length // 34 (0.12.0)
+export const ENGINE_VERSION = '0.12.1'
+export const RULES_TOTAL = DEFAULT_POLICY.length // 34 (0.12.1)
 
 // ── 스캔 상한 (남용·비용 방지 · 설계서 §3과 동일 값) ────────────────────────────────────────
 export const LIMITS = {
