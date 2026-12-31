@@ -4,7 +4,8 @@
   "description": "Deterministic trust layer for AI agents — a governance gateway for MCP tool calls (allow/block/review + tamper-evident hash-chained audit ledger). OWASP Agentic (ASI) Top 10 mapped coverage. No LLM, zero-dep.",
   "type": "module",
   "bin": {
-    "mcp-airlock": "airlock.mjs"
+    "mcp-airlock": "airlock.mjs",
+    "airlock-check": "precommit/cli.cjs"
   },
   "files": [
     "airlock.mjs",
@@ -20,7 +21,10 @@
     "examples/mock-mcp-server.mjs",
     "README.md",
     "assets",
-    "server.json"
+    "server.json",
+    "precommit/cli.cjs",
+    "precommit/scanner.cjs",
+    ".pre-commit-hooks.yaml"
   ],
   "scripts": {
     "test": "node --test"

@@ -1,0 +1,10 @@
+- id: airlock-check
+  name: airlock MCP/agent config check
+  description: >-
+    Flags dangerous MCP/agent config patterns (pipe-to-shell, recursive
+    force delete, root filesystem scope, wildcard env passthrough,
+    auto-approve-all, plain-http endpoints) before commit.
+  entry: airlock-check
+  language: node
+  types_or: [json, yaml, toml]
+  files: '(mcp|agent|claude|cursor|vscode|config|settings)'

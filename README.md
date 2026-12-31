@@ -224,6 +224,57 @@ Run the same audit locally: `npx mcp-airlock scan` (or from a clone `node airloc
 add `--fail-on block`, `--json`, or paths. Included in npm `mcp-airlock@0.12.0` (see
 [Versions](#versions)).
 
+## pre-commit hook — catch dangerous MCP config before it lands in git
+
+`airlock-check` flags six high-signal patterns in staged config files
+(JSON/YAML/TOML whose path looks like MCP/agent/client config) and blocks
+the commit with `file:line` findings. It is a lightweight commit-time
+subset: the gateway and the GitHub Action above run the full 34-rule
+policy in mcp-airlock 0.12.0, while this hook stays zero-dependency and
+fast enough for every commit.
+
+| Rule | Severity | What it catches |
+|---|---|---|
+| `pipe-to-shell` | high | `curl … \| sh` style download-and-execute installers |
+| `recursive-force-delete` | high | `rm -rf` in a config command |
+| `root-filesystem-scope` | high | Filesystem server scoped to `/` |
+| `wildcard-env-passthrough` | medium | `"env": "*"` — every env var handed to a tool/server |
+| `auto-approve-all` | medium | `autoApprove: ["*"]` / `alwaysAllow: true` |
+| `plain-http-endpoint` | low | Non-local endpoint over plain `http://` |
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/been2531/mcp-airlock
+    rev: v1.1.0
+    hooks:
+      - id: airlock-check
+```
+
+No account and no registry submission: pre-commit clones this repo at
+`rev`, installs it with `npm install .` (`language: node`, zero
+dependencies, no network calls at runtime), and runs the `airlock-check`
+bin on staged files. Exit 1 blocks the commit; a clean config exits 0.
+
+Example finding:
+
+```text
+.cursor/mcp.json:3 [high] pipe-to-shell: Download piped directly into a shell
+airlock-check: 1 finding(s). Full audit pack: see README.
+```
+
+This complements secret scanners (gitleaks, detect-secrets) rather than
+replacing them: those find leaked credentials, this finds dangerous
+agent/MCP configuration. Honest limits: it is a regex check over config
+text, not a parser or a sandbox — obfuscated commands can evade it, and
+`git commit --no-verify` bypasses any pre-commit hook. Pair it with the
+GitHub Action above so the full 34-rule policy also gates CI.
+
+Free hook → GitHub Action (34-rule policy, mcp-airlock 0.12.0) →
+[MCP Airlock Audit Pack ($29)](https://dailydreamer5.gumroad.com/l/ufzcns) →
+[Airlock Control ($59)](https://dailydreamer5.gumroad.com/l/uvvrmv).
+The gateway itself stays free.
+
 ## Customize the policy
 
 - **Your rules:** `AIRLOCK_POLICY=rules.json` — a JSON array of `{id, pattern, action, reason}`
