@@ -4,10 +4,19 @@ All notable changes to `mcp-airlock` (`been2531/mcp-airlock`). Entries come from
 the repository's git history; nothing here is projected or estimated.
 
 **Version lines.** GitHub Action / GitHub release = git tag `vX.Y.Z` (`v1.0.0`).
-npm package `mcp-airlock` = `package.json` (`0.11.1`, the canon enforced by
+npm package `mcp-airlock` = `package.json` (`0.12.0`, the canon enforced by
 `scripts/check-version-consistency.mjs`). See the README "Versions" section.
 
-## Unreleased — policy hardening (2026-12-28)
+## 0.12.0 — 2026-12-31 (npm)
+
+npm package `mcp-airlock@0.12.0` — the first npm publish since `0.11.1` (2026-12-23).
+It carries the policy hardening below (34 rules, 95/100 blocked) and everything that
+landed in the `v1.0.0` tag after `0.11.1` was published: `scan`, `telemetry`,
+`action.yml`, the version consistency guard (`scripts/check-version-consistency.mjs`),
+the repo `.mcp.json` and `assets/icon.svg`. The standalone server now reports
+`serverInfo.version: "0.12.0"` (npm `0.11.1` reported `0.11.0`).
+
+### Policy hardening (2026-12-28)
 
 Re-measured with a deterministic 100-case MCP tool-call red-team harness
 (real stdio proxy in front of a no-op fixture server, zero LLM):
@@ -120,5 +129,4 @@ gate`. The MCP Registry lists `io.github.been2531/airlock@0.11.1` → npm
   (`2fa5ed2`) and `scan` / `action.yml` (`14c75c3`) landed in the repo. Those
   are in the `v1.0.0` tag and in the GitHub Action, but not in the npm `0.11.1`
   tarball; npm `0.11.1` also reports `serverInfo.version: "0.11.0"` in
-  standalone mode. Until an npm publish includes them, run `scan` /
-  `telemetry` from the Action or from a clone (`node airlock.mjs scan`).
+  standalone mode. npm `mcp-airlock@0.12.0` (2026-12-31) includes them.

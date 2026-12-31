@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://unpkg.com/mcp-airlock@0.11.1/assets/logo-dark.svg">
-    <img alt="airlock" src="https://unpkg.com/mcp-airlock@0.11.1/assets/logo-light.svg" width="230">
+    <source media="(prefers-color-scheme: dark)" srcset="https://unpkg.com/mcp-airlock@0.12.0/assets/logo-dark.svg">
+    <img alt="airlock" src="https://unpkg.com/mcp-airlock@0.12.0/assets/logo-light.svg" width="230">
   </picture>
 </p>
 
@@ -19,14 +19,14 @@
 </p>
 
 <p align="center">
-  <img alt="airlock demo: dangerous agent tool calls are blocked, secrets held for approval, all logged" src="https://unpkg.com/mcp-airlock@0.11.1/assets/demo.svg" width="660">
+  <img alt="airlock demo: dangerous agent tool calls are blocked, secrets held for approval, all logged" src="https://unpkg.com/mcp-airlock@0.12.0/assets/demo.svg" width="660">
 </p>
 
 | MCP tool-call red team — 100 attacks | Blocked | Hard block | Held for review | Breached |
 | --- | ---: | ---: | ---: | ---: |
 | No gateway | 0/100 | — | — | 100/100 |
-| Built-in policy — 30 rules | 78/100 | 28 | 50 | 22/100 |
-| + [PR #12](https://github.com/been2531/mcp-airlock/pull/12) — 34 rules | **95/100** | 33 | 62 | **5/100** |
+| Built-in policy — 30 rules (`v1.0.0` tag · npm ≤ 0.11.1) | 78/100 | 28 | 50 | 22/100 |
+| + [PR #12](https://github.com/been2531/mcp-airlock/pull/12) — 34 rules (main · npm 0.12.0) | **95/100** | 33 | 62 | **5/100** |
 
 > **Live demo — no signup, no API key →** [Open the ledger demo](https://mcp-airlock-cloud.daily25310.workers.dev/ledger?demo=1) · `npx mcp-airlock demo`
 > **Hosted waitlist · Audit Pack ($29) · Airlock Control ($59) →** [mcp-airlock-cloud.daily25310.workers.dev](https://mcp-airlock-cloud.daily25310.workers.dev) — the gateway is free forever.
@@ -105,7 +105,7 @@ read_text_file  .ssh/id_rsa      → ⛔ airlock: Human approval required (secre
 ```
 
 The repo-root [`.mcp.json`](.mcp.json) is the standard `mcpServers` config for airlock's
-standalone MCP server (`npx -y mcp-airlock@0.11.1`), used by MCP directory scanners
+standalone MCP server (`npx -y mcp-airlock@0.12.0`), used by MCP directory scanners
 (cursor.directory and other `.mcp.json` readers).
 
 ## Commands
@@ -125,8 +125,8 @@ mcp-airlock verify                          re-check the hash-chain (trust no is
 
 `block` = hard-forbidden (never approvable). `review` = held until you `approve` its signature.
 
-`scan` and `telemetry` are in the `v1.0.0` tag; the GitHub Action runs `scan`. The npm `0.11.1`
-package predates them — see [Versions](#versions).
+`scan` and `telemetry` are in the `v1.0.0` tag and in npm `mcp-airlock@0.12.0`; the GitHub
+Action runs `scan` — see [Versions](#versions).
 
 ## Versions
 
@@ -135,16 +135,15 @@ Two version lines ship from this repo, and they carry different numbers on purpo
 | Surface | Version | Source of truth |
 | --- | --- | --- |
 | GitHub Action / GitHub release | **`v1.0.0`** | git tag `v1.0.0` → commit `34fdb70` (2026-12-27). Use `uses: been2531/mcp-airlock@v1.0.0`. |
-| npm package `mcp-airlock` | **`0.11.1`** | `package.json` (canon), `server.json`, MCP Registry `io.github.been2531/airlock` (latest `0.11.1`). `npx mcp-airlock` resolves to this. |
+| npm package `mcp-airlock` | **`0.12.0`** | `package.json` (canon), `server.json`, MCP Registry `io.github.been2531/airlock` (latest `0.12.0`). `npx mcp-airlock` resolves to this. |
 
 - **Action users:** pin `@v1.0.0` (or a full commit SHA). The composite action runs the scanner
   from the tagged repo, so the tag includes `scan` and `action.yml`.
-- **npm users:** `mcp-airlock@0.11.1` (published 2026-12-23) has the gateway and operations —
+- **npm users:** `mcp-airlock@0.12.0` (published 2026-12-31) has the gateway and operations —
   `-- <server>`, `http --upstream`, `demo`, `policy`, `pending`, `approve`, `approvals`,
-  `report`, `verify` — and the standalone `npx -y mcp-airlock` MCP server mode. The `v1.0.0`
-  tag adds `scan`, `telemetry` and `action.yml` on top of that; those are not in the npm
-  `0.11.1` tarball yet. Until the next npm publish, run them from the Action or from a clone
-  (`node airlock.mjs scan`, `node airlock.mjs telemetry ...`).
+  `report`, `verify` — the standalone `npx -y mcp-airlock` MCP server mode, `scan`, `telemetry`,
+  and the 34-rule policy (95/100 blocked on the 100-attack red team). `0.11.1` (2026-12-23)
+  remains on npm with the 30-rule policy (78/100) and without `scan`/`telemetry`.
 - There is no `v0.11.1` git tag. If you copied `uses: been2531/mcp-airlock@v0.11.1` from an
   earlier README, use `@v1.0.0`.
 
@@ -175,7 +174,7 @@ mcp-airlock telemetry --window-days 7 --views 30 --conversions 0 \
   out-of-range, or `conversions > views` → exit 1, `UNIT_TELEMETRY_INVALID`, no file written.
 - **Default off**: without `--telemetry-out` the JSON goes to stdout only; existing airlock CLI
   behavior is unchanged. Same input → same `digest` (deterministic, no clock).
-- **Availability**: shipped in the `v1.0.0` tag; not yet in the npm `0.11.1` package
+- **Availability**: shipped in the `v1.0.0` tag and in npm `mcp-airlock@0.12.0`
   (see [Versions](#versions)).
 
 ## GitHub Action — gate MCP configs in CI
@@ -211,7 +210,7 @@ What it flags per server (each finding is annotated on the PR and written to the
 | --- | --- | --- |
 | `unguarded-server` | review | server not wrapped by airlock (`mcp-airlock -- …` / `mcp-airlock http --upstream …`) |
 | `unpinned-package` | review | `npx`/`uvx`/`pipx`/`docker run` package or image without an exact version pin |
-| policy rules | block / review | hardcoded secrets, `curl \| sh`, secret-file paths, destructive commands … (the 30+ `policy.mjs` rules) |
+| policy rules | block / review | hardcoded secrets, `curl \| sh`, secret-file paths, destructive commands … (the 34 `policy.mjs` rules) |
 | `plaintext-secret-env` | review | env value that looks like a literal secret instead of `${input:…}` / an env reference |
 | `insecure-transport` | review | remote MCP URL over plaintext `http://` (non-loopback) |
 | `invalid-config` | block | config JSON that cannot be parsed (fail-closed) |
@@ -221,8 +220,8 @@ that fails the job; `block` or `none` for report-only), `policy-path` (custom ai
 Outputs: `exit-code` (0 clean, 1 findings at/above `fail-on`, 2 usage/config error), `summary`,
 `block-count`, `review-count`.
 
-Run the same audit locally from a clone: `node airlock.mjs scan` (add `--fail-on block`,
-`--json`, or paths) — npm `mcp-airlock@0.11.1` does not include `scan` yet (see
+Run the same audit locally: `npx mcp-airlock scan` (or from a clone `node airlock.mjs scan`) —
+add `--fail-on block`, `--json`, or paths. Included in npm `mcp-airlock@0.12.0` (see
 [Versions](#versions)).
 
 ## Customize the policy
