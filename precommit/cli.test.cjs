@@ -30,5 +30,5 @@ test('manifest declares node hook matching bin entry', () => {
   assert.match(yaml, /language: node/);
   assert.match(yaml, /entry: airlock-check/);
   assert.strictEqual(pkg.bin['airlock-check'], 'precommit/cli.cjs');
-  assert.strictEqual(pkg.version, '0.12.0');
+  assert.strictEqual(pkg.version, JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'server.json'), 'utf8')).version);
 });
