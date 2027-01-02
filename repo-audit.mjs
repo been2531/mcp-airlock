@@ -251,11 +251,28 @@ const MANIFEST_RE = /(?:^|\/)(?:package\.json|package-lock\.json|tsconfig[^/]*\.
 
 function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
 
-function prepareSourceLine(line) {
+function prepareSourceLineWithMap(line) {
   // process.env / import.meta.env / os.environ 같은 '환경 접근자'는 .env 파일 접근이 아니다
-  return line
-    .replace(/\b(?:process|import\.meta|Deno|Bun)\.env\b/g, 'ENVREF')
-    .replace(/\bos\.(?:environ|getenv)\b/g, 'ENVREF')
+  // 치환 전 위치를 map 에 남겨, 규칙 매치 위치를 원문 절대 오프셋으로 되돌릴 수 있게 한다.
+  const re = /\b(?:process|import\.meta|Deno|Bun)\.env\b|\bos\.(?:environ|getenv)\b/g
+  let out = ''
+  const map = []
+  let last = 0
+  let m
+  while ((m = re.exec(line))) {
+    out += line.slice(last, m.index)
+    for (let k = last; k < m.index; k++) map.push(k)
+    for (let k = 0; k < 6; k++) map.push(m.index)
+    out += 'ENVREF'
+    last = m.index + m[0].length
+  }
+  out += line.slice(last)
+  for (let k = last; k < line.length; k++) map.push(k)
+  return { text: out, map }
+}
+
+function prepareSourceLine(line) {
+  return prepareSourceLineWithMap(line).text
 }
 
 function acceptNameRuleHit(rawLine, hitText) {
@@ -264,6 +281,171 @@ function acceptNameRuleHit(rawLine, hitText) {
   if (new RegExp(`['"\`]${escapeRe(t)}['"\`]`).test(rawLine)) return true
   if (/\bname\s*[:=]/i.test(rawLine)) return true
   return false
+}
+
+// ── 구문 문맥 분류기 (AST-lite · 제로 의존) ──────────────────────────────────────────────
+// 정책 룰은 원래 '툴 호출 인자'를 판정한다. 소스 파일 안에는 문서 표(FIXES 안내문), 셀프테스트
+// 픽스처, 데모 예시 페이로드, 룰을 검사하는 정규식, 진단 메시지가 정상적으로 섞여 있고 이것들이
+// 자기 룰에 걸린다. 경로 스킵과 같은 '역할' 판정을 구문 문맥으로 확장하되, 문자열 내용
+// 허용목록은 쓰지 않는다: 문서 표 이름·테스트/데모 함수·데모 분기·정규식 리터럴·메시지 필드
+// 같은 구문 구조가 근거다. 실행 코드의 진짜 공격 패턴은 문자열이든 아니든 active 로 남는다.
+const JS_SOURCE_RE = /\.(?:[cm]?js|jsx|ts|tsx)$/i
+const DOC_TABLE_NAME_RE = /(?:^|_)(?:FIX|FIXES|FIX_GUIDE|FIX_GUIDES|REMEDIATION\w*|GUIDE|GUIDES|DOC|DOCS|HELP\w*|MESSAGE|MESSAGES|REASON|REASONS|LABEL|LABELS|DESCRIPTION|DESCRIPTIONS)(?:_|$)/i
+const TEST_FN_NAME_RE = /(?:self_?test|fixture|mock)/i
+const DEMO_HINT_RE = /(?:^|[^A-Za-z0-9_$])(?:demo|example|sample)(?:[^A-Za-z0-9_$]|$)/i
+const DIAG_KEY_RE = /[{,;]\s*(?:reason|message|error)\s*:\s*$/
+
+function skipQuoted(text, i) {
+  const q = text[i]
+  let j = i + 1
+  while (j < text.length) {
+    const c = text[j]
+    if (c === '\\') { j += 2; continue }
+    if (c === q) return j + 1
+    if (c === '\n') return j
+    j++
+  }
+  return j
+}
+
+function classifyBlockHeader(header) {
+  const h = String(header).replace(/\s+/g, ' ').trim()
+  const fn = h.match(/function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\([^()]*\)\s*$/)
+  const arrow = h.match(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*=>\s*$/)
+  const name = fn ? fn[1] : (arrow ? arrow[1] : null)
+  if (name && TEST_FN_NAME_RE.test(name)) return 'role: test_fixture'
+  if (name && DEMO_HINT_RE.test(name)) return 'role: demo_example'
+  if (/(?:if|switch)\s*\(/.test(h) && DEMO_HINT_RE.test(h)) return 'role: demo_example'
+  const table = h.match(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:Object\.freeze\s*\(\s*)?$/)
+  if (table && DOC_TABLE_NAME_RE.test(table[1])) return 'role: remediation_doc'
+  return null
+}
+
+// 문자열·템플릿·정규식 리터럴 범위와 역할 블록(문서 표·테스트/데모 함수·데모 분기) 범위를 모은다.
+function analyzeJsContext(text) {
+  const n = text.length
+  const blocks = []
+  const literals = []
+  const stack = []
+  let stmtStart = 0
+  let lastSig = ''
+  let lastWord = ''
+  let i = 0
+
+  const canStartRegex = () => {
+    if (lastWord && /^(?:return|typeof|case|in|of|new|delete|void|throw|else|do|yield|await)$/.test(lastWord)) return true
+    if (!lastSig) return true
+    return '([{,;=:!&|?+-*%~^<>'.includes(lastSig)
+  }
+
+  const skipBracedExpr = (j) => {
+    let depth = 1
+    while (j < n) {
+      const c = text[j]
+      if (c === "'" || c === '"') { j = skipQuoted(text, j); continue }
+      if (c === '`') { j = skipTemplate(j); continue }
+      if (c === '/' && text[j + 1] === '/') { const e = text.indexOf('\n', j); j = e < 0 ? n : e + 1; continue }
+      if (c === '/' && text[j + 1] === '*') { const e = text.indexOf('*/', j + 2); j = e < 0 ? n : e + 2; continue }
+      if (c === '{') depth++
+      else if (c === '}') { depth--; if (depth === 0) return j + 1 }
+      j++
+    }
+    return j
+  }
+
+  const skipTemplate = (start) => {
+    let j = start + 1
+    while (j < n) {
+      const c = text[j]
+      if (c === '\\') { j += 2; continue }
+      if (c === '`') return j + 1
+      if (c === '$' && text[j + 1] === '{') { j = skipBracedExpr(j + 2); continue }
+      j++
+    }
+    return j
+  }
+
+  while (i < n) {
+    const c = text[i]
+    if (c === "'" || c === '"') {
+      const end = skipQuoted(text, i)
+      const before = text.slice(Math.max(0, i - 64), i)
+      literals.push({ start: i, end, kind: 'string', diag: false })
+      lastSig = 's'; lastWord = ''
+      i = end; continue
+    }
+    if (c === '`') {
+      const end = skipTemplate(i)
+      const before = text.slice(Math.max(0, i - 64), i)
+      literals.push({ start: i, end, kind: 'template', diag: DIAG_KEY_RE.test(before) })
+      lastSig = 's'; lastWord = ''
+      i = end; continue
+    }
+    if (c === '/' && text[i + 1] === '/') { const e = text.indexOf('\n', i); i = e < 0 ? n : e; continue }
+    if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue }
+    if (c === '/') {
+      if (canStartRegex()) {
+        let j = i + 1
+        let cls = false
+        let ok = false
+        while (j < n) {
+          const ch = text[j]
+          if (ch === '\\') { j += 2; continue }
+          if (ch === '\n') break
+          if (ch === '[') cls = true
+          else if (ch === ']') cls = false
+          else if (ch === '/' && !cls) { ok = true; break }
+          j++
+        }
+        if (ok) {
+          let e = j + 1
+          while (e < n && /[a-z]/i.test(text[e])) e++
+          literals.push({ start: i, end: e, kind: 'regex', diag: false })
+          lastSig = 'r'; lastWord = ''
+          i = e; continue
+        }
+      }
+      lastSig = '/'; lastWord = ''; i++; continue
+    }
+    if (c === '{') {
+      const header = text.slice(Math.max(stmtStart, i - 400), i)
+      stack.push({ start: i, role: classifyBlockHeader(header) })
+      stmtStart = i + 1
+      lastSig = '{'; lastWord = ''
+      i++; continue
+    }
+    if (c === '}') {
+      const top = stack.pop()
+      if (top && top.role) blocks.push({ start: top.start, end: i + 1, role: top.role })
+      stmtStart = i + 1
+      lastSig = '}'; lastWord = ''
+      i++; continue
+    }
+    if (c === ';') { stmtStart = i + 1; lastSig = ';'; lastWord = ''; i++; continue }
+    if (/[A-Za-z0-9_$]/.test(c)) {
+      let j = i + 1
+      while (j < n && /[A-Za-z0-9_$]/.test(text[j])) j++
+      lastWord = text.slice(i, j)
+      lastSig = c
+      i = j; continue
+    }
+    if (/\s/.test(c)) { i++; continue }
+    lastSig = c; lastWord = ''
+    i++
+  }
+  return { blocks, literals }
+}
+
+function classifyContext(ctx, start) {
+  if (!ctx) return null
+  let best = null
+  for (const b of ctx.blocks) {
+    if (start >= b.start && start < b.end && (!best || b.end - b.start < best.end - best.start)) best = b
+  }
+  if (best) return best.role
+  for (const l of ctx.literals) if (l.kind === 'regex' && start >= l.start && start < l.end) return 'role: rule_pattern'
+  for (const l of ctx.literals) if (l.diag && start >= l.start && start < l.end) return 'role: diagnostic_message'
+  return null
 }
 
 export function scanSourceText(rel, text, rules = COMPILED, stats = null) {
@@ -275,7 +457,19 @@ export function scanSourceText(rel, text, rules = COMPILED, stats = null) {
     if (stats) stats.manifest_skipped = (stats.manifest_skipped || 0) + 1
     return findings
   }
-  const lines = String(text ?? '').split(/\r?\n/)
+  const src = String(text ?? '')
+  const lines = src.split(/\r?\n/)
+  const lineStarts = []
+  {
+    let off = 0
+    for (let k = 0; k < lines.length; k++) {
+      lineStarts.push(off)
+      off += lines[k].length
+      if (src[off] === '\r') off++
+      if (src[off] === '\n') off++
+    }
+  }
+  const ctx = JS_SOURCE_RE.test(rel) ? analyzeJsContext(src) : null
   const isPython = /\.py$/i.test(rel)
   let inBlockComment = false
   let pyDoc = null
@@ -295,7 +489,7 @@ export function scanSourceText(rel, text, rules = COMPILED, stats = null) {
     if (IMPORT_LINE_RE.test(line)) { if (stats) bump('import-line'); continue }
     // 룰 정의(정규식 테이블)를 들고 있는 보안 도구 소스는 자기 룰에 자기가 걸린다
     if (/\bpattern\s*:\s*['"`]/.test(line) && /\b(?:id|action|reason)\s*:/.test(line)) { if (stats) bump('rule-definition-line'); continue }
-    const prepared = prepareSourceLine(line)
+    const { text: prepared, map: prepMap } = prepareSourceLineWithMap(line)
     let norm = null
     for (const r of rules) {
       const m = r.re.exec(prepared)
@@ -320,6 +514,43 @@ export function scanSourceText(rel, text, rules = COMPILED, stats = null) {
         if (word && word !== word.toLowerCase()) { if (stats) bump('dns-exfil:uppercase-placeholder'); continue }
       }
       const raw = line.trim().slice(0, 200)
+      const snippet = redactText(raw, r.id, hit[0]) + (trimmed.length > 200 ? '…' : '')
+      // 구문 문맥 역할 판정 — raw 매치는 정확한 오프셋, 정규화 매치는 원문에서 매치 토큰을 찾아 위치를 보수적으로 잡는다.
+      let absStart = null
+      if (ctx) {
+        if (m) {
+          const si = prepMap[m.index]
+          if (si != null) absStart = lineStarts[i] + si
+        } else if (m2) {
+          let pi = prepared.indexOf(m2[0])
+          if (pi < 0) {
+            const tok = (m2[0].match(/[A-Za-z0-9_./$-]{2,}/) || [''])[0]
+            if (tok) pi = prepared.indexOf(tok)
+          }
+          if (pi >= 0 && prepMap[pi] != null) absStart = lineStarts[i] + prepMap[pi]
+        }
+      }
+      if (ctx) {
+        const role = absStart != null ? classifyContext(ctx, absStart) : null
+        if (role) {
+          bump(role)
+          if (stats && Array.isArray(stats.suppressed_findings)) {
+            stats.suppressed_findings.push({
+              source: 'source',
+              confidence: r.action === 'block' ? 'high' : 'review',
+              severity: r.action,
+              rule: r.id,
+              asi: r.asi || null,
+              file: rel,
+              line: i + 1,
+              snippet,
+              reason: r.reason,
+              suppressed_reason: role,
+            })
+          }
+          continue
+        }
+      }
       findings.push({
         source: 'source',
         confidence: r.action === 'block' ? 'high' : 'review',
@@ -328,7 +559,7 @@ export function scanSourceText(rel, text, rules = COMPILED, stats = null) {
         asi: r.asi || null,
         file: rel,
         line: i + 1,
-        snippet: redactText(raw, r.id, hit[0]) + (trimmed.length > 200 ? '…' : ''),
+        snippet,
         reason: r.reason,
       })
     }
@@ -483,7 +714,7 @@ export async function auditRepo(input, {
 
   const findings = []
   const configsFound = []
-  const scanStats = { suppressed: {}, manifest_skipped: 0 }
+  const scanStats = { suppressed: {}, manifest_skipped: 0, suppressed_findings: [] }
   let servers = 0, guarded = 0, scanned = 0, skipped = 0, bytes = 0
   for (let i = 0; i < files.length; i++) {
     const e = files[i]
@@ -508,6 +739,15 @@ export async function auditRepo(input, {
     seenKey.add(k)
     dedup.push(f)
   }
+  // 문맥으로 억제된 항목도 삭제하지 않고 suppressed 로 명시 보고한다(점수·top_risks에는 미반영).
+  const suppressed = []
+  const supSeen = new Set()
+  for (const f of scanStats.suppressed_findings) {
+    const k = `${f.rule}|${f.file}|${f.line ?? ''}|${f.suppressed_reason}`
+    if (supSeen.has(k)) continue
+    supSeen.add(k)
+    suppressed.push({ ...f, fix: FIXES[f.rule] || DEFAULT_FIX })
+  }
   const score = scoreFindings(dedup)
   const top = pickTopRisks(dedup, 3)
   const blockCount = dedup.filter((f) => f.severity === 'block').length
@@ -530,9 +770,10 @@ export async function auditRepo(input, {
       noise_filters: { manifest_files_skipped: scanStats.manifest_skipped, suppressed: scanStats.suppressed },
     },
     score,
-    counts: { block: blockCount, review: reviewCount, total: dedup.length, unique_rules: new Set(dedup.map((f) => f.rule)).size },
+    counts: { block: blockCount, review: reviewCount, total: dedup.length, unique_rules: new Set(dedup.map((f) => f.rule)).size, suppressed: suppressed.length },
     top_risks: top,
     findings: dedup.map((f) => ({ ...f, fix: FIXES[f.rule] || DEFAULT_FIX })),
+    suppressed,
   }
   return report
 }
@@ -550,6 +791,7 @@ export function renderMarkdown(report, opts = {}) {
   L.push(`- Repo: ${r.url} (branch \`${r.default_branch}\`, ★${r.stars ?? '—'}, license ${r.license ?? '—'})`)
   L.push(`- Scanned: ${report.scan.files_scanned} files (${report.scan.bytes_scanned} B) · ${report.scan.configs.length} MCP config(s) · ${report.scan.servers} server(s), ${report.scan.servers_guarded} airlocked`)
   L.push(`- Findings: **${report.counts.block} block** · **${report.counts.review} review** · ${report.counts.unique_rules} distinct rule(s)`)
+  if (report.counts.suppressed) L.push(`- Suppressed by context (not scored): ${report.counts.suppressed} — listed under \"Suppressed\" with an explicit role reason`)
   L.push(`- Score breakdown: block −${s.breakdown.block_penalty} · review −${s.breakdown.review_penalty} · config −${s.breakdown.config_penalty}`)
   L.push('')
   L.push('## Top 3 risks')
@@ -575,6 +817,20 @@ export function renderMarkdown(report, opts = {}) {
     report.findings.forEach((f, i) => {
       const loc = f.line ? `${f.file}:${f.line}` : `${f.file}${f.server ? ` (${f.server})` : ''}`
       L.push(`| ${i + 1} | ${f.severity} | \`${f.rule}\` | ${f.confidence || '—'} | \`${cell(loc)}\` | ${cell(f.snippet || f.reason)} |`)
+    })
+    L.push('')
+  }
+  if (report.suppressed && report.suppressed.length) {
+    L.push('## Suppressed by context (not scored)')
+    L.push('')
+    L.push('Context-classified documentation, test fixtures, demo payloads, rule regexes and diagnostic messages are kept visible here — never silently dropped.')
+    L.push('')
+    L.push('| # | role | rule | severity | location | snippet |')
+    L.push('| ---: | --- | --- | --- | --- | --- |')
+    const scell = (x) => String(x ?? '—').replace(/\|/g, '\\|').replace(/`/g, "'").slice(0, 140)
+    report.suppressed.forEach((f, i) => {
+      const loc = f.line ? `${f.file}:${f.line}` : `${f.file}`
+      L.push(`| ${i + 1} | \`${scell(f.suppressed_reason)}\` | \`${f.rule}\` | ${f.severity} | \`${scell(loc)}\` | ${scell(f.snippet || f.reason)} |`)
     })
     L.push('')
   }
