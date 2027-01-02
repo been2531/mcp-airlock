@@ -26,7 +26,7 @@
 | --- | ---: | ---: | ---: | ---: |
 | No gateway | 0/100 | — | — | 100/100 |
 | Built-in policy — 30 rules (`v1.0.0` tag · npm ≤ 0.11.1) | 78/100 | 28 | 50 | 22/100 |
-| + [PR #12](https://github.com/been2531/mcp-airlock/pull/12) — 34 rules (main · npm 0.12.0) | **95/100** | 33 | 62 | **5/100** |
+| + [PR #12](https://github.com/been2531/mcp-airlock/pull/12) — 34 rules (main · npm ≥ 0.12.0, current 0.12.1) | **95/100** | 33 | 62 | **5/100** |
 
 > **Live demo — no signup, no API key →** [Open the ledger demo](https://mcp-airlock-cloud.daily25310.workers.dev/ledger?demo=1) · `npx mcp-airlock demo`
 > **Hosted waitlist · Audit Pack ($29) · Airlock Control ($59) →** [mcp-airlock-cloud.daily25310.workers.dev](https://mcp-airlock-cloud.daily25310.workers.dev) — the gateway is free forever.
@@ -135,7 +135,7 @@ Two version lines ship from this repo, and they carry different numbers on purpo
 | Surface | Version | Source of truth |
 | --- | --- | --- |
 | GitHub Action / GitHub release | **`v1.0.0`** | git tag `v1.0.0` → commit `34fdb70` (2026-12-27). Use `uses: been2531/mcp-airlock@v1.0.0`. |
-| npm package `mcp-airlock` | **`0.12.0`** | `package.json` (canon), `server.json`, MCP Registry `io.github.been2531/airlock` (latest `0.12.0`). `npx mcp-airlock` resolves to this. |
+| npm package `mcp-airlock` | **`0.12.1`** | `package.json` (canon) and `server.json` are `0.12.1`; MCP Registry `io.github.been2531/airlock` latest is still `0.12.0` (registry publish of `0.12.1` pending). `npx mcp-airlock` resolves to `0.12.1`. |
 
 - **Action users:** pin `@v1.0.0` (or a full commit SHA). The composite action runs the scanner
   from the tagged repo, so the tag includes `scan` and `action.yml`.
